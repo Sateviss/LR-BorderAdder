@@ -123,6 +123,7 @@ jobs:
           echo "$MODEL_SHA256  $MODEL" | sha256sum -c
           chmod +x "$ESTIMATOR/mac/focal"
           zip -qr BorderAdder.lrplugin.zip BorderAdder.lrplugin
+          zipinfo BorderAdder.lrplugin.zip
 
       - uses: actions/upload-artifact@v7
         with:
