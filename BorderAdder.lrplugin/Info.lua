@@ -10,5 +10,5 @@ return {
 		id = 'borderAndCaption',
 	},
 
-	VERSION = { major = 1, minor = 7, revision = 0 },
+	VERSION = { major = 1, minor = 8, revision = 0 },
 }

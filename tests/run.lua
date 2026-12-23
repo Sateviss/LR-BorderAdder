@@ -3,6 +3,7 @@
 package.path = 'tests/?.lua;' .. package.path
 local Lightroom = require 'lightroom'
 
+local Exif = require 'Exif'
 local Fields = require 'Fields'
 local LensGuess = require 'LensGuess'
 local Names = require 'Names'
@@ -180,9 +181,11 @@ do
 		location = 'Park', city = 'Tver', state = 'Tver Oblast', country = 'Russia', rating = '3',
 	}
 	for _, field in ipairs(Fields.list) do
-		check('field ' .. field.name, caption('{' .. field.name .. '}', values), expected[field.name])
-		check('missing ' .. field.name, caption('x[{' .. field.name .. '}]'), 'x')
-		expected[field.name] = nil
+		if not field.takesTag then
+			check('field ' .. field.name, caption('{' .. field.name .. '}', values), expected[field.name])
+			check('missing ' .. field.name, caption('x[{' .. field.name .. '}]'), 'x')
+			expected[field.name] = nil
+		end
 	end
 	check('every expected field exists', next(expected), nil)
 
@@ -206,6 +209,38 @@ do
 	check('blank title', one('title', 'title', ' \n'), '')
 	check('file name without extension', one('filename', 'fileName', 'scan'), 'scan')
 	check('title with pattern characters', one('title', 'title', [[100% [a] {b} \ %1]]), [[100% [a] {b} \ %1]])
+end
+
+-- EXIF tags.
+do
+	local tags = Exif.parse('exif:Make=SONY\r\nexif:FNumber=56/10\nexif:Artist=A = Б\nmagick: a warning\nexif:Flash=16\n'
+		.. 'exif:Software= \nexif:WhiteBalance=0\n')
+	local function exif(pattern, names)
+		local options = { exif = function(tag) return tags[tag:lower()] end }
+		options.names = names and assert(Names.parse(names, Fields.byName))
+		return (caption(pattern, {}, options))
+	end
+	check('EXIF text', exif '{exif:Make}', 'SONY')
+	check('EXIF tag in small letters', exif '{exif:make}', 'SONY')
+	check('EXIF text with an equals sign', exif '{exif:Artist}', 'A = Б')
+	check('two EXIF tags', exif '{exif:FNumber}, {exif:Flash}', '5.6, 16')
+	check('missing EXIF tag', exif 'a[, {exif:Nope}]', 'a')
+	check('blank EXIF tag', exif 'a[, {exif:Software}]', 'a')
+	check('EXIF tag with a nicer name', exif('{exif:WhiteBalance}, {exif:Flash}', '[exif:whitebalance]\n0 = Auto\n16 = no'), 'Auto, 16')
+	check('EXIF tag kept out', exif('a[, {exif:Flash}]', '[exif:Flash]\n16 ='), 'a')
+
+	for value, text in pairs {
+		['41/1'] = '41', ['56/10'] = '5.6', ['1/45'] = '1/45', ['10/450'] = '1/45', ['-1/2'] = '-0.5', ['0/10'] = '0',
+		['3351/640'] = '5.24', ['100/1'] = '100', ['25/10'] = '2.5', ['0/0'] = '', ['16/1, 50/1, 7/2, 28/5'] = '16, 50, 3.5, 5.6',
+		['52/1,30/1,0/1'] = '52,30,0', ['1/2 a'] = '1/2 a', ['2025:07:15 06:54:50'] = '2025:07:15 06:54:50', [''] = '',
+	} do
+		check('EXIF value ' .. value, Exif.format(value), text)
+	end
+
+	for _, pattern in ipairs { 'a {exif}', 'a {exif:}', 'a {exif:White Balance}', "a {exif:x'}" } do
+		check('tag name in ' .. pattern, problem(pattern),
+			'The field "exif" at position 3 needs a tag name, such as {exif:WhiteBalance}.')
+	end
 end
 
 -- Lenses.
@@ -261,6 +296,10 @@ do
 	end
 	check('unknown heading', wrong '# x\n\n[lense]\na = b',
 		'names.txt has a heading for a field called "lense" on line 3, but there is no such field.')
+	check('heading without a tag', wrong '[exif]',
+		'names.txt has the heading "exif" on line 1, but it needs a tag name, such as [exif:WhiteBalance].')
+	check('tag for a field without tags', wrong '[camera:x]',
+		'names.txt has a heading for a field called "camera:x" on line 1, but there is no such field.')
 	check('no heading', wrong 'a = b', 'Line 1 of names.txt needs a heading such as [lens] above it.')
 	check('no equals sign', wrong '[lens]\r\nab', 'Line 2 of names.txt has no = sign.')
 	check('brackets in a name', assert(Names.parse('[lens]\n[a] = [b]', Fields.byName)).lens['[a]'], '[b]')
@@ -269,6 +308,7 @@ do
 	local file = assert(Names.parse(import('LrFileUtils').readFile('BorderAdder.lrplugin/names.txt'), Fields.byName))
 	check('shipped lens', file.lens['30mm F1.4 DC DN | Contemporary 016'], 'Sigma 30')
 	check('shipped camera', file.camera['ILCE-6600'], 'Sony a6600')
+	check('shipped white balance', file['exif:whitebalance']['0'], 'Auto WB')
 	check('placeholder is not in the file', file.lens['----'], nil)
 end
 
@@ -486,6 +526,8 @@ do
 	check('top preview follows the pattern', preview 'topRightText', 'A {b} [c]')
 	settings.leftText = '{title}'
 	check('preview follows the pattern', preview 'leftText', 'A {b} [c]')
+	settings.leftText = '{exif:Flash}'
+	check('preview of an EXIF tag', preview 'leftText', '(Flash read on export)')
 	settings.leftText = '{titel}'
 	check('preview shows the problem', preview 'leftText', 'There is no field called "titel" (position 1).')
 	settings.leftText = nil
@@ -502,7 +544,7 @@ do
 	end
 	check('one message shown', #Lightroom.messages, 1)
 	for _, field in ipairs(Fields.list) do
-		contains('field help', Lightroom.messages[1].text, '{' .. field.name .. '}')
+		contains('field help', Lightroom.messages[1].text, '{' .. field.name .. (field.takesTag and ':Tag}' or '}'))
 	end
 
 	Lightroom.selectedPhotos = { Lightroom.photo { lens = '----' } }

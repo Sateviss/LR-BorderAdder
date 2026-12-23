@@ -7,8 +7,26 @@ function Names.trim(text)
 	return (text:gsub('^[ \t]+', ''):gsub('[ \t]+$', ''))
 end
 
--- fields is a table with the known field names as keys.
--- Returns a table of field name -> value -> nicer name ('' leaves the value out of the caption),
+-- What a field's names are listed under. Tags are the same in capitals and small letters.
+function Names.key(field, tag)
+	return tag and field .. ':' .. tag:lower() or field
+end
+
+-- Returns the key for a heading such as "camera" or "exif:Flash", or nil and what is wrong with it.
+local function headingKey(heading, fields)
+	local name, tag = heading:match('^([^:]*):(.*)$')
+	local field = fields[name or heading]
+	if not field or name and not field.takesTag then
+		return nil, string.format('has a heading for a field called "%s"', heading), 'but there is no such field'
+	elseif field.takesTag and (tag or '') == '' then
+		return nil, string.format('has the heading "%s"', heading),
+			string.format('but it needs a tag name, such as [%s:WhiteBalance]', name or heading)
+	end
+	return Names.key(name or heading, tag)
+end
+
+-- fields is a table with the known field names as keys, as for Pattern.parse.
+-- Returns a table of Names.key -> value -> nicer name ('' leaves the value out of the caption),
 -- or nil and a sentence that says what is wrong.
 function Names.parse(text, fields)
 	local names = {}
@@ -22,12 +40,12 @@ function Names.parse(text, fields)
 		if line == '' or line:sub(1, 1) == '#' then
 			-- Nothing to read.
 		elseif heading then
-			if not fields[heading] then
-				return nil, string.format('names.txt has a heading for a field called "%s" on line %d, but there is no such field.',
-					heading, lineNumber)
+			local key, mistake, reason = headingKey(heading, fields)
+			if not key then
+				return nil, string.format('names.txt %s on line %d, %s.', mistake, lineNumber, reason)
 			end
-			names[heading] = names[heading] or {}
-			section = names[heading]
+			names[key] = names[key] or {}
+			section = names[key]
 		elseif not value then
 			return nil, string.format('Line %d of names.txt has no = sign.', lineNumber)
 		elseif not section then
@@ -39,9 +57,9 @@ function Names.parse(text, fields)
 	return names
 end
 
--- Returns the nicer name for a field's value, or nil if the list has none.
-function Names.find(names, field, value)
-	return names[field] and names[field][value]
+-- Returns the nicer name for a value, or nil if the list has none.
+function Names.find(names, key, value)
+	return names[key] and names[key][value]
 end
 
 return Names

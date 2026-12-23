@@ -26,7 +26,7 @@ local function showFields()
 		'',
 	}
 	for _, field in ipairs(Fields.list) do
-		lines[#lines + 1] = '{' .. field.name .. '}  ' .. field.help
+		lines[#lines + 1] = '{' .. field.name .. (field.takesTag and ':Tag' or '') .. '}  ' .. field.help
 	end
 	LrDialogs.message('Caption fields', table.concat(lines, '\n'), 'info')
 end
@@ -66,7 +66,8 @@ local function startPreview(propertyTable, namesPath, manualLensesPath)
 		local valueOf = Fields.reader(photo, {
 			names = names,
 			unknownLens = unknownLens,
-			-- The guess needs the exported picture, which doesn't exist yet.
+			-- These two need the exported picture, which doesn't exist yet.
+			exif = function(tag) return '(' .. tag .. ' read on export)' end,
 			guess = function() return LensGuess.applies(photo, manualLenses) and '(lens guessed on export)' end,
 		})
 		-- An unknown lens raises an error that says what to do, which is the right thing to show here.

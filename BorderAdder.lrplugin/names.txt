@@ -1,6 +1,7 @@
 # Nicer names for the values in a caption. Under a field's name in [ ], one per line:
 #     value from the photo = name in the caption
 # This works for every field the Export dialog lists, such as [camera], [creator] or [city].
+# For an EXIF tag, write the heading like [exif:WhiteBalance]; most of these values are code numbers.
 # Leave the right side empty to keep a value out of the caption.
 # Changes apply to the next export.
 
@@ -19,3 +20,23 @@ ILCE-6000 = Sony a6000
 ILCE-6600 = Sony a6600
 FC7303 = DJI Mini 2
 FC8482 = DJI Mini 4 Pro
+
+[exif:WhiteBalance]
+0 = Auto WB
+1 = Manual WB
+
+[exif:ExposureProgram]
+0 =
+1 = Manual
+2 = Program
+3 = Aperture priority
+4 = Shutter priority
+
+[exif:MeteringMode]
+0 =
+1 = Average
+2 = Center-weighted
+3 = Spot
+4 = Multi-spot
+5 = Multi-segment
+6 = Partial

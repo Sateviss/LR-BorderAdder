@@ -140,6 +140,11 @@ path, caption = export({ focalLength = 24, title = '*Room*' },
 check('styled caption', caption == '24 mm, 50%', caption)
 checkImage('bold and italic', path, WIDTH + 54, HEIGHT + 54, true)
 
+path, caption = export({ focalLength = 24 },
+	{ rightText = '{exif:FocalPlaneXResolution}, {exif:focalplaneresolutionunit}[, {exif:WhiteBalance}]' })
+check('EXIF tags', caption == '382.98, 3', caption)
+checkImage('EXIF tags', path, WIDTH + 54, HEIGHT + 54)
+
 local names = Fonts.names()
 check('installed fonts', #names > 1, #names)
 for index = 1, FONTS_TO_TRY do

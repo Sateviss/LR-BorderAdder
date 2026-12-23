@@ -1,5 +1,6 @@
 -- The fields a caption pattern can use, and how each is read from a photo and written as text.
 
+local Exif = require 'Exif'
 local Lens = require 'Lens'
 local Names = require 'Names'
 
@@ -125,13 +126,21 @@ local function formatText(text)
 	return (text:gsub('[ \t\r\n]+', ' '):gsub('^ ', ''):gsub(' $', ''))
 end
 
+local function formatExif(value)
+	return formatText(Exif.format(value))
+end
+
+local function readExif(_, options, tag)
+	return options.exif(tag)
+end
+
 local function formatFileName(fileName)
 	return fileName:match('^(.+)%.[^.]*$') or fileName
 end
 
 -- raw and formatted are keys for Lightroom's getRawMetadata and getFormattedMetadata.
 -- read replaces the plain lookup of that key, and usesNames says that it looks in names.txt by itself.
--- A field with a defaultFormat accepts a format.
+-- A field with a defaultFormat accepts a format. One with takesTag needs a tag name in its place.
 Fields.list = {
 	{ name = 'date', raw = 'dateTimeOriginalISO8601', write = formatDate, defaultFormat = 'D MMM YYYY',
 		help = 'capture date, or {date:HH:mm} and so on' },
@@ -157,6 +166,8 @@ Fields.list = {
 	{ name = 'state', formatted = 'stateProvince', write = formatText, help = 'state or province' },
 	{ name = 'country', formatted = 'country', write = formatText, help = 'country' },
 	{ name = 'rating', raw = 'rating', write = formatWhole, help = 'number of stars' },
+	{ name = 'exif', read = readExif, takesTag = true, write = formatExif,
+		help = 'any EXIF tag, like {exif:WhiteBalance}' },
 }
 
 Fields.byName = {}
@@ -164,39 +175,42 @@ for _, field in ipairs(Fields.list) do
 	Fields.byName[field.name] = field
 end
 
-local function read(field, photo, options)
+local function read(field, photo, options, tag)
 	if field.read then
-		return field.read(photo, options)
+		return field.read(photo, options, tag)
 	elseif field.raw then
 		return photo:getRawMetadata(field.raw)
 	end
 	return photo:getFormattedMetadata(field.formatted)
 end
 
--- Returns the valueOf function for Pattern.evaluate. options are those of Lens.forPhoto.
+-- Returns the valueOf function for Pattern.evaluate. options are those of Lens.forPhoto, and
+--     exif  function(tag) that returns an EXIF tag's value or nil
 -- Each field is read on first use and only once, because finding the lens may be slow.
 function Fields.reader(photo, options)
 	local values = {}
 	return function(name, format)
 		local field = Fields.byName[name]
-		if values[name] == nil then
-			values[name] = read(field, photo, options) or false
+		local tag = field.takesTag and format or nil
+		local key = Names.key(name, tag)
+		if values[key] == nil then
+			values[key] = read(field, photo, options, tag) or false
 		end
-		local text = values[name] and field.write(values[name], format)
+		local text = values[key] and field.write(values[key], format)
 		if text and not field.usesNames then
-			text = Names.find(options.names, name, text) or text
+			text = Names.find(options.names, key, text) or text
 		end
 		return text and text ~= '' and text or nil
 	end
 end
 
--- Reads everything the fields need, and returns a stand-in for the photo that answers without waiting.
+-- Reads everything the fields need from Lightroom, and returns a stand-in for the photo that answers without waiting.
 function Fields.snapshot(photo)
 	local raw, formatted = {}, {}
 	for _, field in ipairs(Fields.list) do
 		if field.raw then
 			raw[field.raw] = photo:getRawMetadata(field.raw)
-		else
+		elseif field.formatted then
 			formatted[field.formatted] = photo:getFormattedMetadata(field.formatted)
 		end
 	end

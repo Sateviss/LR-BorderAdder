@@ -1,6 +1,7 @@
 -- The caption pattern language, e.g. "{date:D MMM YYYY}[, {lens}]".
 --
 --     {field} or {field:format}   a value
+--     {field:tag}                 a value, for a field that needs to know which tag to read
 --     [ ... ]                     dropped when a field directly inside it has no value; loses its
 --                                 leading separator when nothing comes before it in the caption
 --     **bold** *italic* ***both***
@@ -54,6 +55,11 @@ local function parseField(text, start, fields)
 		return nil, string.format('The braces at position %d have no field name in them.', position(text, start))
 	elseif not field then
 		return nil, string.format('There is no field called "%s" (position %d).', name, position(text, start))
+	elseif field.takesTag then
+		if not format:match('^[%w.]+$') then
+			return nil, string.format('The field "%s" at position %d needs a tag name, such as {%s:WhiteBalance}.',
+				name, position(text, start), name)
+		end
 	elseif format ~= '' and not field.defaultFormat then
 		return nil, string.format('The field "%s" at position %d does not take a format; remove ":%s".',
 			name, position(text, start), format)
@@ -76,7 +82,8 @@ local function unevenMarker(text, atStart, atEnd)
 	end
 end
 
--- fields maps each allowed name to a table; the ones that take a format have a defaultFormat.
+-- fields maps each allowed name to a table; the ones that take a format have a defaultFormat, and the
+-- ones that need a tag have takesTag.
 -- Returns the parsed pattern, or nil and a sentence about what is wrong with it.
 function Pattern.parse(text, fields)
 	local items = {}

@@ -6,6 +6,7 @@ local LrPathUtils = import 'LrPathUtils'
 local LrTasks = import 'LrTasks'
 
 local Dialog = require 'Dialog'
+local Exif = require 'Exif'
 local Fields = require 'Fields'
 local Fonts = require 'Fonts'
 local LensGuess = require 'LensGuess'
@@ -82,6 +83,7 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 	local valueOf = Fields.reader(photo, {
 		names = job.names,
 		unknownLens = settings.unknownLens,
+		exif = Exif.reader(renderedPath),
 		guess = function() return LensGuess.forPhoto(photo, renderedPath, job.manualLenses) end,
 	})
 

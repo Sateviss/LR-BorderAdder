@@ -106,6 +106,27 @@ If a caption has a mistake in it, the export stops before any photo is made.
 | `{filename}` | File name without the extension |
 | `{location}`, `{city}`, `{state}`, `{country}` | The place from the Metadata panel |
 | `{rating}` | Number of stars. Empty for unrated photos. |
+| `{exif:Tag}` | Any EXIF tag, see below |
+
+### Other EXIF tags
+
+`{exif:Tag}` reads any other tag from the exported file, for example `{exif:WhiteBalance}`, `{exif:ExposureProgram}`,
+`{exif:MeteringMode}`, `{exif:Software}` or `{exif:OffsetTimeOriginal}`. Capital letters don't matter.
+
+- To see which tags a photo has, run `magick photo.jpg -format "%[EXIF:*]" info:` on an exported file. The program is
+  in `BorderAdder.lrplugin/imagemagick`.
+- Export with Metadata set to All, or Lightroom leaves most tags out of the file. A tag the file doesn't have is
+  empty, so put it in square brackets. A misspelled tag is empty too.
+- Many tags hold code numbers. Give them words in `names.txt` under a heading with the tag's name. White balance,
+  exposure program and metering mode are already there:
+
+  ```
+  [exif:WhiteBalance]
+  0 = Auto WB
+  1 = Manual WB
+  ```
+- Fractions are written as numbers: `56/10` becomes 5.6. Exposure times such as `1/45` stay as they are.
+- The preview can't show these values, because the exported file doesn't exist yet.
 
 ### Date formats
 
