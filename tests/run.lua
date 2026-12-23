@@ -36,7 +36,7 @@ local function caption(pattern, values, options)
 	options = options or {}
 	options.names = options.names or NAMES
 	options.unknownLens = options.unknownLens or 'skip'
-	return Lightroom.inTask(Pattern.evaluate, parsed, Fields.reader(photo, options)), photo
+	return Pattern.plainText(Lightroom.inTask(Pattern.evaluate, parsed, Fields.reader(photo, options))), photo
 end
 
 local function problem(pattern)
@@ -49,9 +49,19 @@ do
 	local fields = { a = {}, b = {}, none = {}, f = { defaultFormat = 'default' } }
 	local values = { a = 'A', b = 'B' }
 	local function run(pattern)
-		return Pattern.evaluate(assert(Pattern.parse(pattern, fields)), function(name, format)
+		return Pattern.plainText(Pattern.evaluate(assert(Pattern.parse(pattern, fields)), function(name, format)
 			return name == 'f' and '<' .. format .. '>' or values[name]
-		end)
+		end))
+	end
+	-- Writes each run as its text and the first letters of its style, like "A:p B:bi".
+	local function styled(pattern)
+		local parts = {}
+		for index, item in ipairs(Pattern.evaluate(assert(Pattern.parse(pattern, fields)), function(name)
+			return values[name]
+		end)) do
+			parts[index] = item.text .. ':' .. item.style:gsub('(%a)%a* ?', '%1')
+		end
+		return table.concat(parts, '|')
 	end
 	check('empty', run '', '')
 	check('literal', run 'plain, 100% & text', 'plain, 100% & text')
@@ -80,6 +90,21 @@ do
 	check('brackets in a format', run '{f:[x]}', '<[x]>')
 	check('escaped brace in a format', run [[{f:\}x}]], '<}x>')
 
+	check('no styles', styled 'x {a}', 'x A:p')
+	check('nothing', styled '{none}', '')
+	check('bold', styled '**{a}**', 'A:b')
+	check('styles', styled 'x **{a}** *y* ***z***', 'x :p|A:b| :p|y:i| :p|z:bi')
+	check('italic inside bold', styled '**a *b* c**', 'a :b|b:bi| c:b')
+	check('both end together', styled '**a *b***', 'a :b|b:bi')
+	check('italic, then bold', styled '*a***b**', 'a:i|b:b')
+	check('style around a part', styled '{a}**[, {b}]**', 'A:p|, B:b')
+	check('style inside a part', styled '{a}[, **{b}**]', 'A, :p|B:b')
+	check('dropped part', styled '{a}[, **{none}**] x', 'A x:p')
+	check('no leading separator in styled text', styled '{none}[**, ***{a}*]', 'A:i')
+	check('escaped star', styled [[\*{a}\* **\***]], '*A* :p|*:b')
+	values.a = '*A* **'
+	check('stars in a value are text', styled '*{a}*', '*A* **:i')
+
 	values.a = [[{b} [x] \{ %1 %d]]
 	check('values are not parsed again', run '[{a}]', [[{b} [x] \{ %1 %d]])
 end
@@ -95,6 +120,12 @@ check('brace inside a brace', problem '{iso {lens}', 'The "{" at position 1 has 
 check('unclosed bracket', problem '[a] [b', 'The "[" at position 5 has no "]" after it.')
 check('unclosed brace in a bracket', problem '[{iso]', 'The "{" at position 2 has no "}" after it.')
 check('stray brace', problem 'x}', 'The "}" at position 2 has no "{" before it; type \\} to show it as text.')
+check('unclosed bold', problem 'x **{iso}*', 'The "**" at position 3 has no "**" after it. Type \\* to show it as text.')
+check('unclosed italic', problem '*', 'The "*" at position 1 has no "*" after it. Type \\* to show it as text.')
+check('bold that ends outside its part', problem '[**{iso}]**',
+	'The "**" at position 2 has no "**" after it. Close it in the same [ ] part.')
+check('italic that ends inside a part', problem '*x[{iso}*]',
+	'The "*" at position 1 has no "*" after it. Close it in the same [ ] part.')
 check('stray bracket', problem '[a]]', 'The "]" at position 4 has no "[" before it; type \\] to show it as text.')
 check('format on a plain field', problem '{iso:000}', 'The field "iso" at position 1 does not take a format; remove ":000".')
 
@@ -277,8 +308,20 @@ do
 		if name:sub(1, 1) == '.' then check('hidden font', name, nil) end
 	end
 	check('default font is listed', listed[Fonts.DEFAULT], true)
-	check('default font has a file', Fonts.prepare(Fonts.DEFAULT, '/nonexistent') ~= nil, true)
-	check('font that is not installed', Fonts.prepare('No Such Font', '/nonexistent'), nil)
+	local styles = { bold = true, italic = true, ['bold italic'] = true }
+	local paths = assert(Fonts.prepare(Fonts.DEFAULT, styles, '/nonexistent'))
+	local different = {}
+	for _, style in ipairs { 'plain', 'bold', 'italic', 'bold italic' } do
+		check('default font has a file for ' .. style, paths[style] ~= nil, true)
+		check('its own file for ' .. style, different[paths[style]], nil)
+		different[paths[style]] = true
+	end
+	local none, message = Fonts.prepare('No Such Font', {}, '/nonexistent')
+	check('font that is not installed', none, nil)
+	check('message for it', message, 'The font "No Such Font" is not installed on this computer.')
+	none, message = Fonts.prepare('Impact', styles, '/nonexistent')
+	check('font without an italic style', none, nil)
+	contains('message for it', message, 'The font "Impact" has no ')
 	print(#names .. ' fonts found')
 end
 
@@ -344,17 +387,17 @@ do
 	local values = { lens = '30mm F1.4 DC DN | Contemporary 016', shutterSpeed = 1 / 1500, aperture = 4.5,
 		dateTimeOriginalISO8601 = '2025-06-14T10:00:00', title = 'T' }
 	check('default export', export({}, { Lightroom.photo(values) }), true)
-	check('default left caption', jobs[1].leftText, 'example.com/photography')
-	check('default right caption', jobs[1].rightText, '14 Jun 2025, Sigma 30, 1/1500s, f4.5')
+	check('default left caption', Pattern.plainText(jobs[1].leftText), 'example.com/photography')
+	check('default right caption', Pattern.plainText(jobs[1].rightText), '14 Jun 2025, Sigma 30, 1/1500s, f4.5')
 	check('quality', jobs[1].quality, 90)
 
 	export({ leftText = '{title}', rightText = '' }, { Lightroom.photo(values) })
-	check('left pattern', jobs[1].leftText, 'T')
-	check('empty right text', jobs[1].rightText, '')
-	check('no top left text', jobs[1].topLeftText, '')
+	check('left pattern', Pattern.plainText(jobs[1].leftText), 'T')
+	check('empty right text', Pattern.plainText(jobs[1].rightText), '')
+	check('no top left text', Pattern.plainText(jobs[1].topLeftText), '')
 	export({ topLeftText = '{title}', topRightText = 'ISO [{iso}]' }, { Lightroom.photo(values) })
-	check('top left pattern', jobs[1].topLeftText, 'T')
-	check('top right pattern', jobs[1].topRightText, 'ISO ')
+	check('top left pattern', Pattern.plainText(jobs[1].topLeftText), 'T')
+	check('top right pattern', Pattern.plainText(jobs[1].topRightText), 'ISO ')
 
 	local known, unknown = Lightroom.photo(values), Lightroom.photo { lens = 'New' }
 	export({}, { unknown, known })
@@ -363,7 +406,7 @@ do
 	check('the next photo is still exported', results[2].success, true)
 	check('only the known one is drawn', #jobs, 1)
 	export({ unknownLens = 'fullName' }, { unknown })
-	check('unknown lens setting reaches the caption', jobs[1].rightText, 'New')
+	check('unknown lens setting reaches the caption', Pattern.plainText(jobs[1].rightText), 'New')
 
 	for key, title in pairs {
 		topLeftText = 'The top left text', topRightText = 'The top right text',
@@ -379,7 +422,10 @@ do
 	check('missing font stops the export', success, false)
 	contains('missing font', message, 'The font "No Such Font" is not installed')
 	export({}, { Lightroom.photo(values) })
-	check('font reaches the drawing', jobs[1].fontPath, Fonts.prepare(Fonts.DEFAULT, '/nonexistent'))
+	check('font reaches the drawing', jobs[1].fontPaths.plain, Fonts.prepare(Fonts.DEFAULT, {}, '/nonexistent').plain)
+	check('only the needed styles', next(jobs[1].fontPaths, 'plain'), nil)
+	export({ topLeftText = '[**{title}**]' }, { Lightroom.photo(values) })
+	check('needed style is prepared', jobs[1].fontPaths.bold ~= nil, true)
 	check('PNG stops the export', export({ LR_format = 'PNG' }, {}), false)
 	check('size limit stops the export', export({ LR_jpeg_useLimitSize = true }, {}), false)
 	Renderer.render = render

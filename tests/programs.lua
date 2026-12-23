@@ -7,6 +7,7 @@ local Lightroom = require 'lightroom'
 local Filter = require 'BorderAdderFilter'
 local Fonts = require 'Fonts'
 local LensGuess = require 'LensGuess'
+local Pattern = require 'Pattern'
 local Process = require 'Process'
 local Renderer = require 'Renderer'
 
@@ -47,7 +48,7 @@ end
 local captions = {}
 local render = Renderer.render
 Renderer.render = function(job)
-	captions[#captions + 1] = job.rightText
+	captions[#captions + 1] = Pattern.plainText(job.rightText)
 	render(job)
 end
 
@@ -126,6 +127,11 @@ checkImage('square shape and special characters', path, WIDTH + 54, WIDTH + 54)
 
 path = export({ focalLength = 24, title = 'Room' }, { topLeftText = '{title}', topRightText = '{focal} mm' })
 checkImage('text at the top', path, WIDTH + 54, HEIGHT + 54, true)
+
+path, caption = export({ focalLength = 24, title = '*Room*' },
+	{ topLeftText = '**{title}** & ***"it\'s"***', rightText = '**{focal}** mm, *50%*' })
+check('styled caption', caption == '24 mm, 50%', caption)
+checkImage('bold and italic', path, WIDTH + 54, HEIGHT + 54, true)
 
 local names = Fonts.names()
 check('installed fonts', #names > 1, #names)

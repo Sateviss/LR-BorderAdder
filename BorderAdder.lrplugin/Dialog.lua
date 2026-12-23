@@ -21,7 +21,8 @@ local PATTERN_WIDTH = 45
 local function showFields()
 	local lines = {
 		'{field} is replaced by the photo\'s value. A part in [ ] is left out when a value in it is missing.',
-		'To show { } [ ] or \\ as text, put \\ in front.',
+		'**Two stars** make text bold, *one star* makes it italic.',
+		'To show { } [ ] * or \\ as text, put \\ in front.',
 		'',
 	}
 	for _, field in ipairs(Fields.list) do
@@ -69,8 +70,8 @@ local function startPreview(propertyTable, namesPath, manualLensesPath)
 			guess = function() return LensGuess.applies(photo, manualLenses) and '(lens guessed on export)' end,
 		})
 		-- An unknown lens raises an error that says what to do, which is the right thing to show here.
-		local _, captionOrProblem = pcall(Pattern.evaluate, pattern, valueOf)
-		return captionOrProblem
+		local success, captionOrProblem = pcall(Pattern.evaluate, pattern, valueOf)
+		return success and Pattern.plainText(captionOrProblem) or captionOrProblem
 	end
 end
 

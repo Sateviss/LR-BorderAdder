@@ -91,7 +91,7 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 		output = borderedPath,
 		shape = settings.shape,
 		borderPercent = settings.borderPercent,
-		fontPath = job.fontPath,
+		fontPaths = job.fontPaths,
 		textPercent = settings.textPercent,
 		textOffsetPercent = settings.textOffsetPercent,
 		quality = math.floor(settings.LR_jpeg_quality * 100 + 0.5),
@@ -128,10 +128,14 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 	LrFileUtils.createAllDirectories(workFolder)
 	functionContext:addCleanupHandler(function() LrFileUtils.delete(workFolder) end)
 
-	job.fontPath = Fonts.prepare(settings.font, workFolder)
-	if not job.fontPath then
-		LrErrors.throwUserError('The font "' .. tostring(settings.font) .. '" is not installed on this computer.'
-			.. ' Choose another one under Border and caption in the Export dialog.')
+	local styles = {}
+	for _, pattern in pairs(job.patterns) do
+		Pattern.collectStyles(pattern, styles)
+	end
+	local problem
+	job.fontPaths, problem = Fonts.prepare(settings.font, styles, workFolder)
+	if not job.fontPaths then
+		LrErrors.throwUserError(problem .. ' Choose another one under Border and caption in the Export dialog.')
 	end
 
 	local count = 0

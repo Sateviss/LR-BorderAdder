@@ -8,7 +8,7 @@ local OUTLINE_TABLES = { 'glyf', 'CFF ', 'CFF2' }
 -- Many installed fonts cover only one non-Latin script. A caption needs at least these.
 local NEEDED = 'AZaz09'
 
-local FULL_NAME = 4
+local FAMILY, FULL_NAME, TYPOGRAPHIC_FAMILY = 1, 4, 16
 local WINDOWS, WINDOWS_ENGLISH = 3, 0x409
 local MAC, MAC_ENGLISH = 1, 0
 
@@ -125,31 +125,44 @@ local function coversLatin(file, tables)
 	return false
 end
 
--- The font's English name, such as "Courier New Bold".
-local function readName(file, tables)
+-- Returns the font's English names by their number, such as FULL_NAME.
+local function readNames(file, tables)
 	if not tables.name then
-		return nil
+		return {}
 	end
 	local data = readAt(file, tables.name.offset, tables.name.length)
 	local strings = u16(data, 5)
-	local macName
+	local names, macNames = {}, {}
 	for index = 0, u16(data, 3) - 1 do
 		local at = 7 + index * 12
-		if u16(data, at + 6) == FULL_NAME then
-			local platform, language = u16(data, at), u16(data, at + 4)
+		local platform, language, number = u16(data, at), u16(data, at + 4), u16(data, at + 6)
+		if number == FAMILY or number == FULL_NAME or number == TYPOGRAPHIC_FAMILY then
 			local start = strings + u16(data, at + 10) + 1
 			local text = data:sub(start, start + u16(data, at + 8) - 1)
 			if platform == WINDOWS and language == WINDOWS_ENGLISH then
-				return fromUtf16(text)
+				names[number] = fromUtf16(text)
 			elseif platform == MAC and language == MAC_ENGLISH and not text:find('[\128-\255]') then
-				macName = text
+				macNames[number] = text
 			end
 		end
 	end
-	return macName
+	return setmetatable(names, { __index = macNames })
 end
 
--- Returns the fonts in an open file that can draw a caption, as a list of { name, offset }.
+-- Returns the font's weight (400 is regular, 700 is bold), its width class and whether it is slanted.
+local function readStyle(file, tables)
+	if tables['OS/2'] then
+		local data = readAt(file, tables['OS/2'].offset, 64)
+		local selection = u16(data, 63)
+		local italic, oblique = selection % 2 == 1, math.floor(selection / 512) % 2 == 1
+		return u16(data, 5), u16(data, 7), italic or oblique
+	end
+	local macStyle = u16(readAt(file, tables.head.offset, 46), 45)
+	return macStyle % 2 == 1 and 700 or 400, 5, math.floor(macStyle / 2) % 2 == 1
+end
+
+-- Returns the fonts in an open file that can draw a caption, as a list of
+-- { name, family, weight, width, italic, offset }.
 -- offset is nil when the file holds a single font.
 function Sfnt.fonts(file)
 	local offsets = {}
@@ -168,9 +181,16 @@ function Sfnt.fonts(file)
 	local fonts = {}
 	for _, offset in ipairs(offsets) do
 		local _, tables = readTables(file, offset)
-		local name = hasOutlines(tables) and coversLatin(file, tables) and readName(file, tables)
+		local names = hasOutlines(tables) and coversLatin(file, tables) and readNames(file, tables) or {}
+		local name = names[FULL_NAME]
 		if name and name ~= '' then
-			fonts[#fonts + 1] = { name = name, offset = isCollection and offset or nil }
+			local weight, width, italic = readStyle(file, tables)
+			fonts[#fonts + 1] = {
+				name = name,
+				family = names[TYPOGRAPHIC_FAMILY] or names[FAMILY],
+				weight = weight, width = width, italic = italic,
+				offset = isCollection and offset or nil,
+			}
 		end
 	end
 	return fonts

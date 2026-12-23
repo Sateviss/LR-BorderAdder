@@ -67,7 +67,19 @@ below each box shows the result for the first selected photo, or says what is wr
 the brackets so it goes away too. If nothing comes before the part, its leading comma or space goes as well.
 You can put brackets inside brackets.
 
-**Showing braces and brackets.** Type `\{`, `\}`, `\[` or `\]` to show the character itself, and `\\` for `\`.
+**Bold and italic.** Put two stars around bold text and one around italic text. They work with fields and parts too:
+
+| You type | You get |
+| --- | --- |
+| `**{camera}**, *{lens}*` | **Sony a6600**, *Sigma 30* |
+| `{date}[, **{lens}**]` | 14 Jun 2025, **Sigma 30** |
+| `***{title}***` | ***Old bridge*** |
+
+A marker that starts inside square brackets has to end inside them. The plug-in uses the bold and italic fonts of the
+chosen font's family. If the family has none, the export stops before any photo is made and says so. The preview shows
+the text without the styles.
+
+**Showing special characters.** Type `\{`, `\}`, `\[`, `\]` or `\*` to show the character itself, and `\\` for `\`.
 
 If a caption has a mistake in it, the export stops before any photo is made.
 

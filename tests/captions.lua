@@ -54,7 +54,7 @@ local function newCaption(date, lens, exposure, fNumber)
 		aperture = tonumber(fNumber),
 	}
 	local valueOf = Fields.reader(photo, { names = names, unknownLens = defaults.unknownLens })
-	return pcall(Lightroom.inTask, Pattern.evaluate, pattern, valueOf)
+	return pcall(Lightroom.inTask, function() return Pattern.plainText(Pattern.evaluate(pattern, valueOf)) end)
 end
 
 local listPath = os.tmpname()
