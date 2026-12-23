@@ -1,0 +1,8 @@
+# Lenses that don't tell the camera anything, one per line:
+#     name in the caption = focal length in mm
+# When a photo has no lens or focal length, the plug-in estimates the focal length from the picture and uses
+# the lens that fits best. If none fits well, the caption has no lens.
+# Changes apply to the next export. Leave the list empty to turn this off.
+
+Helios 44-3 = 58
+Viltrox 24mm = 24

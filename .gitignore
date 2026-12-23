@@ -1,0 +1,7 @@
+.DS_Store
+
+# Over GitHub's file size limit; the README says where to get it.
+/BorderAdder.lrplugin/lens-estimator/litecalib_vits.onnx
+
+# Microsoft's Courier New can't be redistributed; macOS and Windows come with it.
+/BorderAdder.lrplugin/COUR.TTF

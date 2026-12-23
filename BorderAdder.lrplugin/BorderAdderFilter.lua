@@ -1,0 +1,138 @@
+-- The "Border and caption" step in Lightroom's Export dialog.
+
+local LrErrors = import 'LrErrors'
+local LrFileUtils = import 'LrFileUtils'
+local LrPathUtils = import 'LrPathUtils'
+local LrTasks = import 'LrTasks'
+
+local Dialog = require 'Dialog'
+local Fields = require 'Fields'
+local Fonts = require 'Fonts'
+local Lens = require 'Lens'
+local LensGuess = require 'LensGuess'
+local Pattern = require 'Pattern'
+local Renderer = require 'Renderer'
+
+local LENS_NAMES_PATH = LrPathUtils.child(_PLUGIN.path, 'lens-names.txt')
+local MANUAL_LENSES_PATH = LrPathUtils.child(_PLUGIN.path, 'manual-lenses.txt')
+
+local exportPresetFields = {
+	{ key = 'shape', default = 'original' },
+	{ key = 'leftText', default = 't.me/photographs_plus' },
+	{ key = 'rightText', default = '{date}[, {lens}][, {shutter}s][, f{aperture}]' },
+	{ key = 'unknownLens', default = 'skip' },
+	{ key = 'font', default = Fonts.DEFAULT },
+	{ key = 'borderPercent', default = 3 },
+	{ key = 'textPercent', default = 1.5 },
+	{ key = 'textOffsetPercent', default = 0.75 },
+}
+
+local function sectionForFilterInDialog(f, propertyTable)
+	return Dialog.section(f, propertyTable, LENS_NAMES_PATH, MANUAL_LENSES_PATH)
+end
+
+local function checkSettings(settings)
+	if settings.LR_format ~= 'JPEG' then
+		LrErrors.throwUserError('BorderAdder only works with JPEG exports. Set Image Format to JPEG under File Settings.')
+	end
+	if settings.LR_jpeg_useLimitSize then
+		LrErrors.throwUserError('BorderAdder cannot keep to a file size limit. Turn off Limit File Size under File Settings.')
+	end
+end
+
+local function parsePattern(title, text)
+	local pattern, problem = Pattern.parse(text or '', Fields.byName)
+	if not pattern then
+		LrErrors.throwUserError(title .. ' cannot be used. ' .. problem
+			.. ' Correct it under Border and caption in the Export dialog.')
+	end
+	return pattern
+end
+
+-- job holds what stays the same for every photo of the export.
+local function addBorder(photo, renderedPath, destinationPath, job)
+	if photo:getRawMetadata('isVideo') then
+		error('BorderAdder only works with photos.', 0)
+	end
+
+	local settings = job.settings
+	local valueOf = Fields.reader(photo, {
+		names = job.lensNames,
+		unknownLens = settings.unknownLens,
+		guess = function() return LensGuess.forPhoto(photo, renderedPath, job.manualLenses) end,
+	})
+
+	local borderedPath = LrPathUtils.addExtension(LrPathUtils.removeExtension(renderedPath) .. '-bordered', 'jpg')
+	Renderer.render {
+		input = renderedPath,
+		output = borderedPath,
+		shape = settings.shape,
+		borderPercent = settings.borderPercent,
+		fontPath = job.fontPath,
+		textPercent = settings.textPercent,
+		textOffsetPercent = settings.textOffsetPercent,
+		leftText = Pattern.evaluate(job.leftPattern, valueOf),
+		rightText = Pattern.evaluate(job.rightPattern, valueOf),
+		quality = math.floor(settings.LR_jpeg_quality * 100 + 0.5),
+	}
+
+	-- By now Lightroom has settled what to do about existing files, so one still here is to be replaced.
+	if LrFileUtils.exists(destinationPath) then
+		LrFileUtils.delete(destinationPath)
+	end
+	local copied, message = LrFileUtils.copy(borderedPath, destinationPath)
+	if not copied then
+		error('Could not save ' .. destinationPath .. ': ' .. tostring(message), 0)
+	end
+	LrFileUtils.delete(renderedPath)
+	LrFileUtils.delete(borderedPath)
+end
+
+local function postProcessRenderedPhotos(functionContext, filterContext)
+	local settings = filterContext.propertyTable
+	checkSettings(settings)
+	local job = {
+		settings = settings,
+		leftPattern = parsePattern('The left text', settings.leftText),
+		rightPattern = parsePattern('The right text', settings.rightText),
+		lensNames = Lens.parseNames(LrFileUtils.readFile(LENS_NAMES_PATH)),
+		manualLenses = LensGuess.parseLenses(LrFileUtils.readFile(MANUAL_LENSES_PATH)),
+	}
+
+	local workFolder = LrFileUtils.chooseUniqueFileName(
+		LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'), 'BorderAdder'))
+	LrFileUtils.createAllDirectories(workFolder)
+	functionContext:addCleanupHandler(function() LrFileUtils.delete(workFolder) end)
+
+	job.fontPath = Fonts.prepare(settings.font, workFolder)
+	if not job.fontPath then
+		LrErrors.throwUserError('The font "' .. tostring(settings.font) .. '" is not installed on this computer.'
+			.. ' Choose another one under Border and caption in the Export dialog.')
+	end
+
+	local count = 0
+	local renditionOptions = {
+		filterSettings = function(_, exportSettings)
+			-- The photo is saved as JPEG twice, so the first save is at full quality.
+			-- The quality chosen in the dialog applies to the bordered file.
+			exportSettings.LR_jpeg_quality = 1
+			count = count + 1
+			return LrPathUtils.child(workFolder, count .. '.jpg')
+		end,
+	}
+
+	for sourceRendition, renditionToSatisfy in filterContext:renditions(renditionOptions) do
+		local success, pathOrMessage = sourceRendition:waitForRender()
+		if success then
+			success, pathOrMessage = LrTasks.pcall(addBorder, sourceRendition.photo, pathOrMessage,
+				renditionToSatisfy.destinationPath, job)
+		end
+		renditionToSatisfy:renditionIsDone(success, not success and tostring(pathOrMessage) or nil)
+	end
+end
+
+return {
+	exportPresetFields = exportPresetFields,
+	sectionForFilterInDialog = sectionForFilterInDialog,
+	postProcessRenderedPhotos = postProcessRenderedPhotos,
+}

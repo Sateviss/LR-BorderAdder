@@ -1,0 +1,426 @@
+-- Unit tests. From the folder that contains BorderAdder.lrplugin: texlua tests/run.lua
+
+package.path = 'tests/?.lua;' .. package.path
+local Lightroom = require 'lightroom'
+
+local Fields = require 'Fields'
+local Lens = require 'Lens'
+local LensGuess = require 'LensGuess'
+local Pattern = require 'Pattern'
+local Renderer = require 'Renderer'
+local Fonts = require 'Fonts'
+local Filter = require 'BorderAdderFilter'
+
+local passed, failed = 0, 0
+
+local function check(name, actual, expected)
+	if actual == expected then
+		passed = passed + 1
+	else
+		failed = failed + 1
+		print(string.format('FAILED %s\n  expected: %s\n  actual:   %s', name, tostring(expected), tostring(actual)))
+	end
+end
+
+local function contains(name, text, part)
+	check(name .. ' (contains "' .. part .. '")', tostring(text):find(part, 1, true) ~= nil, true)
+end
+
+local LENS_NAMES = Lens.parseNames('# comment = no\n Long Lens = Short \nQuiet Lens =\r\nКириллица Р = Р х\n')
+
+local function caption(pattern, values, options)
+	local parsed = assert(Pattern.parse(pattern, Fields.byName))
+	local photo = Lightroom.photo(values or {})
+	options = options or {}
+	options.names = options.names or LENS_NAMES
+	options.unknownLens = options.unknownLens or 'skip'
+	return Lightroom.inTask(Pattern.evaluate, parsed, Fields.reader(photo, options)), photo
+end
+
+local function problem(pattern)
+	local parsed, message = Pattern.parse(pattern, Fields.byName)
+	return parsed == nil and message or 'no error'
+end
+
+-- The language, with made-up fields.
+do
+	local fields = { a = {}, b = {}, none = {}, f = { defaultFormat = 'default' } }
+	local values = { a = 'A', b = 'B' }
+	local function run(pattern)
+		return Pattern.evaluate(assert(Pattern.parse(pattern, fields)), function(name, format)
+			return name == 'f' and '<' .. format .. '>' or values[name]
+		end)
+	end
+	check('empty', run '', '')
+	check('literal', run 'plain, 100% & text', 'plain, 100% & text')
+	check('Cyrillic literal', run 'Фото {a}', 'Фото A')
+	check('fields', run '{a}-{b}', 'A-B')
+	check('missing outside a group', run 'x{none}y', 'xy')
+	check('group kept', run '{a}[, {b}]', 'A, B')
+	check('group dropped', run '{a}[, {none}]', 'A')
+	check('no leading separator after a missing start', run '{none}[, {none}][, {a}][, {b}]', 'A, B')
+	check('no leading separator from a nested group', run '{none}[[, {a}]]', 'A')
+	check('nested separator kept after text', run '{a}[[, {b}]]', 'A, B')
+	check('separator of a group with no fields before it kept', run 'x[, {a}]', 'x, A')
+	check('one missing field drops the group', run '[{a} {none} {b}]', '')
+	check('group without fields', run '[plain]', 'plain')
+	check('empty group', run 'x[]y', 'xy')
+	check('dropped inner group keeps the outer', run '[{a}[ {none}]!]', 'A!')
+	check('dropped outer group drops the inner', run '[{none}[{a}]]', '')
+	check('group with only a dropped group', run '[x[{none}]]', 'x')
+	check('deep nesting', run '[[[{a}]]]', 'A')
+	check('escapes', run [[\{a\} \[b\] \\]], [[{a} [b] \]])
+	check('escaped backslash before a field', run [[\\{a}]], [[\A]])
+	check('literal backslashes', run [[C:\dir\n \]], [[C:\dir\n \]])
+	check('default format', run '{f}', '<default>')
+	check('format splits at the first colon', run '{f:HH:mm}', '<HH:mm>')
+	check('empty format is the default', run '{f:}', '<default>')
+	check('brackets in a format', run '{f:[x]}', '<[x]>')
+	check('escaped brace in a format', run [[{f:\}x}]], '<}x>')
+
+	values.a = [[{b} [x] \{ %1 %d]]
+	check('values are not parsed again', run '[{a}]', [[{b} [x] \{ %1 %d]])
+end
+
+-- Errors.
+check('unknown field', problem 'ab {foo}', 'There is no field called "foo" (position 4).')
+check('position counts characters', problem 'Фото {foo}', 'There is no field called "foo" (position 6).')
+check('names are case-sensitive', problem '{Date}', 'There is no field called "Date" (position 1).')
+check('percent in a name', problem '{%d}', 'There is no field called "%d" (position 1).')
+check('no name', problem 'x{}', 'The braces at position 2 have no field name in them.')
+check('unclosed brace', problem 'x {iso', 'The "{" at position 3 has no "}" after it.')
+check('brace inside a brace', problem '{iso {lens}', 'The "{" at position 1 has no "}" after it.')
+check('unclosed bracket', problem '[a] [b', 'The "[" at position 5 has no "]" after it.')
+check('unclosed brace in a bracket', problem '[{iso]', 'The "{" at position 2 has no "}" after it.')
+check('stray brace', problem 'x}', 'The "}" at position 2 has no "{" before it; type \\} to show it as text.')
+check('stray bracket', problem '[a]]', 'The "]" at position 4 has no "[" before it; type \\] to show it as text.')
+check('format on a plain field', problem '{iso:000}', 'The field "iso" at position 1 does not take a format; remove ":000".')
+
+-- Dates.
+do
+	local function date(format, value)
+		return (caption('{date' .. (format and ':' .. format or '') .. '}',
+			{ dateTimeOriginalISO8601 = value or '2025-06-04T15:07:09+03:00' }))
+	end
+	check('default date', date(), '4 Jun 2025')
+	check('YYYY YY', date 'YYYY YY', '2025 25')
+	check('months', date 'MMMM MMM MM M', 'June Jun 06 6')
+	check('days', date 'DD D', '04 4')
+	check('hours', date 'HH H hh h A', '15 15 03 3 PM')
+	check('minutes and seconds', date 'HH:mm:ss', '15:07:09')
+	check('compact', date 'YYYYMMDD', '20250604')
+	check('quoted text', date "D 'of' MMMM 'YYYY'", '4 of June YYYY')
+	check('unpaired quote', date "MMM 'YY", "Jun '25")
+	check('Cyrillic in a format', date 'YYYY г.', '2025 г.')
+	check('midnight', date('h A H HH', '2025-06-04T00:07:09'), '12 AM 0 00')
+	check('noon', date('h A', '2025-06-04T12:07:09'), '12 PM')
+	check('fraction of a second', date('ss', '2025-06-04T12:07:09.123Z'), '09')
+	check('no time zone conversion', date('D HH', '2025-06-04T23:30:00-11:00'), '4 23')
+	check('no seconds', date('HH:mm', '2025-06-04T23:30'), '23:30')
+	check('date without a time', date('D MMM', '2025-06-04'), '4 Jun')
+	check('time from a date without one', date('HH:mm', '2025-06-04'), '')
+	check('broken date', date(nil, '0000-00-00T00:00:00'), '')
+	local months = { 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+		'October', 'November', 'December' }
+	for number, name in ipairs(months) do
+		check(name, date('MMMM MMM', string.format('2025-%02d-01T00:00:00', number)), name .. ' ' .. name:sub(1, 3))
+	end
+end
+
+-- Fields.
+do
+	local values = {
+		cameraModel = 'ILCE-6400', cameraMake = 'SONY', lens = 'Long Lens', isoSpeedRating = 400,
+		focalLength = 20.7, focalLength35mm = 31.05, title = ' Two\nlines ', caption = 'Caption',
+		copyright = '© Me', creator = 'Имя', fileName = 'DSC01234.edit.ARW', location = 'Park', city = 'Tver',
+		stateProvince = 'Tver Oblast', country = 'Russia', rating = 3, shutterSpeed = 1 / 1500, aperture = 4.5,
+		exposureBias = -0.666667, dateTimeOriginalISO8601 = '2025-06-14T10:00:00',
+	}
+	local expected = {
+		date = '14 Jun 2025', lens = 'Short', lensfull = 'Long Lens', camera = 'ILCE-6400', make = 'SONY',
+		shutter = '1/1500', aperture = '4.5', iso = '400', focal = '21', focal35 = '31', bias = '-0.7',
+		title = 'Two lines', caption = 'Caption', copyright = '© Me', creator = 'Имя', filename = 'DSC01234.edit',
+		location = 'Park', city = 'Tver', state = 'Tver Oblast', country = 'Russia', rating = '3',
+	}
+	for _, field in ipairs(Fields.list) do
+		check('field ' .. field.name, caption('{' .. field.name .. '}', values), expected[field.name])
+		check('missing ' .. field.name, caption('x[{' .. field.name .. '}]'), 'x')
+		expected[field.name] = nil
+	end
+	check('every expected field exists', next(expected), nil)
+
+	local function one(field, key, value)
+		return (caption('[{' .. field .. '}]', { [key] = value }))
+	end
+	for value, text in pairs {
+		[1 / 3999.999] = '1/4000', [1 / 60] = '1/60', [0.25] = '1/4', [1 / 3] = '1/3', [0.5] = '1/2',
+		[0.4] = '0.4', [0.8] = '0.8', [1] = '1', [1.3] = '1.3', [2.5] = '2.5', [30] = '30', [0] = '',
+	} do
+		check('shutter ' .. value, one('shutter', 'shutterSpeed', value), text)
+	end
+	for value, text in pairs { [2] = '2.0', [1.8] = '1.8', [11] = '11.0', [0] = '' } do
+		check('aperture ' .. value, one('aperture', 'aperture', value), text)
+	end
+	for value, text in pairs { [0] = '0', [0.333333] = '+0.3', [1] = '+1', [-2] = '-2', [-0.01] = '0', [1.7] = '+1.7' } do
+		check('bias ' .. value, one('bias', 'exposureBias', value), text)
+	end
+	check('focal 0', one('focal', 'focalLength', 0), '')
+	check('rating 0', one('rating', 'rating', 0), '')
+	check('blank title', one('title', 'title', ' \n'), '')
+	check('file name without extension', one('filename', 'fileName', 'scan'), 'scan')
+	check('title with pattern characters', one('title', 'title', [[100% [a] {b} \ %1]]), [[100% [a] {b} \ %1]])
+end
+
+-- Lenses.
+do
+	check('listed lens', caption('{lens}', { lens = ' Long Lens ' }), 'Short')
+	check('Cyrillic lens', caption('{lens}', { lens = 'Кириллица Р' }), 'Р х')
+	check('lens kept out', caption('a[, {lens}]', { lens = 'Quiet Lens' }), 'a')
+	check('unknown, full name', caption('{lens}', { lens = 'New' }, { unknownLens = 'fullName' }), 'New')
+	check('unknown, omitted', caption('a[, {lens}]', { lens = 'New' }, { unknownLens = 'omit' }), 'a')
+	local success, message = pcall(caption, '{lens}', { lens = 'New' })
+	check('unknown, skipped', success, false)
+	check('unknown lens message', message,
+		'Unknown lens "New". Add it to lens-names.txt in the BorderAdder plug-in folder.')
+
+	local guessedFor, guesses = nil, 0
+	local function guess(photo)
+		guessedFor, guesses = photo, guesses + 1
+		return 'Helios'
+	end
+	for _, name in ipairs { '', '----', ' ---- ' } do
+		check('no guess for "' .. name .. '"', caption('a[, {lens}]', { lens = name }), 'a')
+		check('guess for "' .. name .. '"', caption('{lens}', { lens = name }, { guess = guess }), 'Helios')
+		check('full name for "' .. name .. '"', caption('a[{lensfull}]', { lens = name }, { guess = guess }), 'a')
+	end
+	guesses = 0
+	local text, photo = caption('{lens} {lens}', {}, { guess = guess })
+	check('guess used twice', text, 'Helios Helios')
+	check('guessed once', guesses, 1)
+	check('guess gets the photo', guessedFor, photo)
+	check('guess without an answer', caption('a[, {lens}]', {}, { guess = function() end }), 'a')
+	guesses = 0
+	caption('{lens}', { lens = 'Long Lens' }, { guess = guess })
+	check('no guess when the lens is known', guesses, 0)
+
+	local file = Lens.parseNames(import('LrFileUtils').readFile('BorderAdder.lrplugin/lens-names.txt'))
+	check('shipped names', file['30mm F1.4 DC DN | Contemporary 016'], 'Sigma 30')
+	check('placeholder is not in the file', file['----'], nil)
+end
+
+-- Manual lenses.
+do
+	local readFile = import('LrFileUtils').readFile
+	local lenses = LensGuess.parseLenses(readFile('BorderAdder.lrplugin/manual-lenses.txt'))
+	check('shipped manual lenses', #lenses, 2)
+	check('manual lens name', lenses[1].name, 'Helios 44-3')
+	check('manual lens focal length', lenses[1].focal, 58)
+	local odd = LensGuess.parseLenses(' # a = 5\n  Ж = 7.5 mm\r\nno number =\n= 5\nzero = 0\n')
+	check('only complete lines count', #odd, 1)
+	check('decimal focal length', odd[1].name .. odd[1].focal, 'Ж7.5')
+
+	for estimate, name in pairs {
+		[10] = false, [14] = false, [18] = 'Viltrox 24mm', [24] = 'Viltrox 24mm', [28] = 'Viltrox 24mm',
+		[32] = false, [37] = 'Helios 44-3', [58] = 'Helios 44-3', [95] = 'Helios 44-3', [200] = false,
+	} do
+		check('best fit for ' .. estimate, LensGuess.bestFit(estimate, lenses) or false, name)
+	end
+	check('no lenses, no fit', LensGuess.bestFit(24, {}), nil)
+	check('a single lens still has to fit', LensGuess.bestFit(24, { lenses[1] }), nil)
+
+	local function applies(values, list)
+		return Lightroom.inTask(LensGuess.applies, Lightroom.photo(values), list or lenses)
+	end
+	check('no focal length', applies {}, true)
+	check('focal length 0', applies { focalLength = 0 }, true)
+	check('known focal length', applies { focalLength = 4.5 }, false)
+	check('empty list', applies({}, {}), false)
+end
+
+-- Fonts.
+do
+	local names = Fonts.names()
+	local listed = {}
+	for index, name in ipairs(names) do
+		check('font listed once: ' .. name, listed[name], nil)
+		listed[name] = true
+		if index > 1 and names[index - 1]:lower() > name:lower() then check('font order', name, names[index - 1]) end
+		if name:sub(1, 1) == '.' then check('hidden font', name, nil) end
+	end
+	check('default font is listed', listed[Fonts.DEFAULT], true)
+	check('default font has a file', Fonts.prepare(Fonts.DEFAULT, '/nonexistent') ~= nil, true)
+	check('font that is not installed', Fonts.prepare('No Such Font', '/nonexistent'), nil)
+	print(#names .. ' fonts found')
+end
+
+-- Lazy reading.
+do
+	local _, photo = caption('plain', { title = 'T' })
+	check('nothing read for plain text', photo.readCount, 0)
+	_, photo = caption('{title} {title} {date:YYYY} {date:MM}', { title = 'T' })
+	check('title read once', photo.reads.title, 1)
+	check('missing date read once', photo.reads.dateTimeOriginalISO8601, 1)
+	check('nothing else read', photo.readCount, 2)
+	_, photo = caption('[{title} {lens}]', { lens = 'New' })
+	check('dropped part stops reading', photo.reads.lens, nil)
+end
+
+-- Preset defaults.
+local defaults = {}
+for _, field in ipairs(Filter.exportPresetFields) do
+	defaults[field.key] = field.default
+end
+check('default left text', defaults.leftText, 't.me/photographs_plus')
+check('default right text', defaults.rightText, '{date}[, {lens}][, {shutter}s][, f{aperture}]')
+check('default unknown lens', defaults.unknownLens, 'skip')
+
+-- The export.
+local function settingsWith(changes)
+	local settings = { LR_format = 'JPEG', LR_jpeg_quality = 0.9 }
+	for key, value in pairs(defaults) do settings[key] = value end
+	for key, value in pairs(changes) do settings[key] = value end
+	return settings
+end
+
+do
+	local jobs, renditionsStarted, results
+	local render = Renderer.render
+	Renderer.render = function(job) table.insert(jobs, job) end
+
+	local function export(changes, photos)
+		jobs, renditionsStarted, results = {}, 0, {}
+		local filterContext = { propertyTable = settingsWith(changes) }
+		function filterContext:renditions()
+			renditionsStarted = renditionsStarted + 1
+			local index = 0
+			return function()
+				index = index + 1
+				local photo = photos[index]
+				if photo then
+					return { photo = photo, waitForRender = function() return true, '/nonexistent/1.jpg' end }, {
+						destinationPath = '/nonexistent/out.jpg',
+						renditionIsDone = function(_, success, message)
+							table.insert(results, { success = success, message = message })
+						end,
+					}
+				end
+			end
+		end
+		local functionContext = { addCleanupHandler = function() end }
+		return pcall(Lightroom.inTask, Filter.postProcessRenderedPhotos, functionContext, filterContext)
+	end
+
+	local values = { lens = '30mm F1.4 DC DN | Contemporary 016', shutterSpeed = 1 / 1500, aperture = 4.5,
+		dateTimeOriginalISO8601 = '2025-06-14T10:00:00', title = 'T' }
+	check('default export', export({}, { Lightroom.photo(values) }), true)
+	check('default left caption', jobs[1].leftText, 't.me/photographs_plus')
+	check('default right caption', jobs[1].rightText, '14 Jun 2025, Sigma 30, 1/1500s, f4.5')
+	check('quality', jobs[1].quality, 90)
+
+	export({ leftText = '{title}', rightText = '' }, { Lightroom.photo(values) })
+	check('left pattern', jobs[1].leftText, 'T')
+	check('empty right text', jobs[1].rightText, '')
+
+	local known, unknown = Lightroom.photo(values), Lightroom.photo { lens = 'New' }
+	export({}, { unknown, known })
+	check('unknown lens fails its photo', results[1].success, false)
+	contains('unknown lens is reported', results[1].message, 'Unknown lens "New"')
+	check('the next photo is still exported', results[2].success, true)
+	check('only the known one is drawn', #jobs, 1)
+	export({ unknownLens = 'fullName' }, { unknown })
+	check('unknown lens setting reaches the caption', jobs[1].rightText, 'New')
+
+	for key, title in pairs { leftText = 'The left text', rightText = 'The right text' } do
+		local photo = Lightroom.photo(values)
+		local success, message = export({ [key] = '{date' }, { photo })
+		check('invalid ' .. key .. ' stops the export', success, false)
+		contains('invalid ' .. key, message, title .. ' cannot be used. The "{" at position 1 has no "}" after it.')
+		check('nothing rendered for invalid ' .. key, renditionsStarted + #jobs + photo.readCount, 0)
+	end
+	local success, message = export({ font = 'No Such Font' }, {})
+	check('missing font stops the export', success, false)
+	contains('missing font', message, 'The font "No Such Font" is not installed')
+	export({}, { Lightroom.photo(values) })
+	check('font reaches the drawing', jobs[1].fontPath, Fonts.prepare(Fonts.DEFAULT, '/nonexistent'))
+	check('PNG stops the export', export({ LR_format = 'PNG' }, {}), false)
+	check('size limit stops the export', export({ LR_jpeg_useLimitSize = true }, {}), false)
+	Renderer.render = render
+end
+
+-- The dialog.
+do
+	local function find(view, wanted, found)
+		found = found or {}
+		if type(view) == 'table' then
+			if wanted(view) then table.insert(found, view) end
+			for _, child in ipairs(view) do find(child, wanted, found) end
+		end
+		return found
+	end
+
+	local function open(changes)
+		local settings = settingsWith(changes)
+		local section = Filter.sectionForFilterInDialog(Lightroom.viewFactory, settings)
+		local previews = find(section, function(view)
+			return view.kind == 'static_text' and type(view.title) == 'table'
+		end)
+		local function preview(index)
+			return previews[index].title.binding.operation(nil, settings, true)
+		end
+		return section, preview, settings, previews
+	end
+
+	local photo = Lightroom.photo { lens = 'New', title = 'A {b} [c]', dateTimeOriginalISO8601 = '2025-06-14T10:00:00' }
+	Lightroom.selectedPhotos = { photo, Lightroom.photo {} }
+	local section, preview, settings, previews = open {}
+	check('two previews', #previews, 2)
+	check('preview while loading', preview(1), 'Reading the selected photo...')
+	check('nothing read before the task runs', photo.readCount, 0)
+	Lightroom.runPendingTasks()
+	check('loading redraws the previews', settings.previewLoaded, true)
+	local readCount = photo.readCount
+	check('left preview', preview(1), 't.me/photographs_plus')
+	contains('preview reports an unknown lens', preview(2), 'Unknown lens "New"')
+	settings.unknownLens = 'omit'
+	check('preview follows the lens option', preview(2), '14 Jun 2025')
+	settings.leftText = '{title}'
+	check('preview follows the pattern', preview(1), 'A {b} [c]')
+	settings.leftText = '{titel}'
+	check('preview shows the problem', preview(1), 'There is no field called "titel" (position 1).')
+	settings.leftText = nil
+	check('preview of no text', preview(1), '')
+	check('previews read no metadata', photo.readCount, readCount)
+	for key, count in pairs(photo.reads) do
+		check('snapshot reads ' .. key .. ' at most twice', count <= 2, true)
+	end
+	check('preview is one-way', previews[1].title.binding.operation(nil, settings, false),
+		import('LrBinding').kUnsupportedDirection)
+
+	for _, button in ipairs(find(section, function(view) return view.kind == 'push_button' end)) do
+		button.action()
+	end
+	check('one message shown', #Lightroom.messages, 1)
+	for _, field in ipairs(Fields.list) do
+		contains('field help', Lightroom.messages[1].text, '{' .. field.name .. '}')
+	end
+
+	Lightroom.selectedPhotos = { Lightroom.photo { lens = '----' } }
+	_, preview = open {}
+	Lightroom.runPendingTasks()
+	check('preview of a manual lens', preview(2), '(lens guessed on export)')
+
+	Lightroom.selectedPhotos = {}
+	_, preview, settings = open {}
+	Lightroom.runPendingTasks()
+	check('preview without a photo', preview(2), 'Select a photo to see a preview.')
+	settings.rightText = '['
+	contains('problem without a photo', preview(2), 'no "]" after it')
+
+	Lightroom.selectedPhotos = { { getRawMetadata = function() error('catalog busy', 0) end } }
+	_, preview = open {}
+	Lightroom.runPendingTasks()
+	check('preview after a read failure', preview(1), 'No preview: catalog busy')
+end
+
+print(string.format('%d passed, %d failed', passed, failed))
+os.exit(failed == 0 and 0 or 1)
