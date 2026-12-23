@@ -11,6 +11,10 @@ local Renderer = require 'Renderer'
 local Fonts = require 'Fonts'
 local Filter = require 'BorderAdderFilter'
 
+-- Whether the plug-in is the version that guesses lenses. The tests cover both.
+local guessIncluded = true
+LensGuess.isIncluded = function() return guessIncluded end
+
 local passed, failed = 0, 0
 
 local function check(name, actual, expected)
@@ -295,6 +299,11 @@ do
 	check('focal length 0', applies { focalLength = 0 }, true)
 	check('known focal length', applies { focalLength = 4.5 }, false)
 	check('empty list', applies({}, {}), false)
+
+	check('lenses with the guess', #LensGuess.readLenses('BorderAdder.lrplugin/manual-lenses.txt'), 2)
+	guessIncluded = false
+	check('no lenses without the guess', #LensGuess.readLenses('/nonexistent/manual-lenses.txt'), 0)
+	guessIncluded = true
 end
 
 -- Fonts.
@@ -500,6 +509,21 @@ do
 	_, preview = open {}
 	Lightroom.runPendingTasks()
 	check('preview of a manual lens', preview 'rightText', '(lens guessed on export)')
+
+	local function fileButtons(view)
+		local titles = {}
+		for _, button in ipairs(find(view, function(child) return child.kind == 'push_button' end)) do
+			titles[#titles + 1] = button.title:match('^Show (.+%.txt)$')
+		end
+		return table.concat(titles, ', ')
+	end
+	check('list buttons with the guess', fileButtons(section), 'names.txt, manual-lenses.txt')
+	guessIncluded = false
+	section, preview = open {}
+	Lightroom.runPendingTasks()
+	check('list buttons without the guess', fileButtons(section), 'names.txt')
+	check('preview of a manual lens without the guess', preview 'rightText', '')
+	guessIncluded = true
 
 	Lightroom.selectedPhotos = {}
 	_, preview, settings = open {}

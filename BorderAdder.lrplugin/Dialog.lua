@@ -48,7 +48,7 @@ local function startPreview(propertyTable, namesPath, manualLensesPath)
 				if not names then
 					error(problem, 0)
 				end
-				manualLenses = LensGuess.parseLenses(LrFileUtils.readFile(manualLensesPath))
+				manualLenses = LensGuess.readLenses(manualLensesPath)
 				photo = Fields.snapshot(selected)
 			end
 		end)
@@ -138,6 +138,29 @@ function Dialog.section(f, propertyTable, namesPath, manualLensesPath)
 		}
 	end
 
+	local function showFileButton(name, path)
+		return f:push_button {
+			title = 'Show ' .. name,
+			action = function() LrShell.revealInShell(path) end,
+		}
+	end
+
+	local lensRow = {
+		label 'Lens not in the list:',
+		f:popup_menu {
+			value = bind 'unknownLens',
+			items = {
+				{ title = "Don't export the photo", value = 'skip' },
+				{ title = 'Use its full name', value = 'fullName' },
+				{ title = 'Leave it out', value = 'omit' },
+			},
+		},
+		showFileButton('names.txt', namesPath),
+	}
+	if LensGuess.isIncluded() then
+		lensRow[#lensRow + 1] = showFileButton('manual-lenses.txt', manualLensesPath)
+	end
+
 	return {
 		title = 'Border and caption',
 		bind_to_object = propertyTable,
@@ -165,25 +188,7 @@ function Dialog.section(f, propertyTable, namesPath, manualLensesPath)
 			label '',
 			f:push_button { title = 'Show available fields', action = showFields },
 		},
-		f:row {
-			label 'Lens not in the list:',
-			f:popup_menu {
-				value = bind 'unknownLens',
-				items = {
-					{ title = "Don't export the photo", value = 'skip' },
-					{ title = 'Use its full name', value = 'fullName' },
-					{ title = 'Leave it out', value = 'omit' },
-				},
-			},
-			f:push_button {
-				title = 'Show names.txt',
-				action = function() LrShell.revealInShell(namesPath) end,
-			},
-			f:push_button {
-				title = 'Show manual-lenses.txt',
-				action = function() LrShell.revealInShell(manualLensesPath) end,
-			},
-		},
+		f:row(lensRow),
 		f:row {
 			label 'Font:',
 			f:popup_menu { value = bind 'font', items = bind 'fontItems', width_in_chars = 30 },

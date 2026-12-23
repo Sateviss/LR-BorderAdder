@@ -1,4 +1,5 @@
-# Builds the lens estimator on macOS and Windows, tests the plug-in with it, and packages one plug-in for both.
+# Builds the lens estimator on macOS and Windows, tests the plug-in with and without it, and packages both versions.
+# Each package works on both systems.
 name: Build
 
 on:
@@ -98,6 +99,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Export a photo without the lens guess
+        shell: bash
+        run: |
+          mkdir build/lens-guess
+          mv BorderAdder.lrplugin/lens-estimator BorderAdder.lrplugin/manual-lenses.txt build/lens-guess
+          ./build/lua-test tests/programs.lua without-lens-guess
+
   package:
     name: Package
     needs: estimator
@@ -117,17 +125,28 @@ jobs:
           path: ${{ env.ESTIMATOR }}/win
 
       # Zipped here, because the zip GitHub makes doesn't keep the Mac programs runnable.
-      - name: Zip the plug-in
+      - name: Zip both versions of the plug-in
         run: |
           curl -sSfL --retry 3 -o "$MODEL" "$MODEL_URL"
           echo "$MODEL_SHA256  $MODEL" | sha256sum -c
           chmod +x "$ESTIMATOR/mac/focal"
-          zip -qr BorderAdder.lrplugin.zip BorderAdder.lrplugin
-          zipinfo BorderAdder.lrplugin.zip
+          mkdir -p build/full build/small build/lens-guess
+          zip -qr build/full/BorderAdder.lrplugin.zip BorderAdder.lrplugin
+          mv BorderAdder.lrplugin/lens-estimator BorderAdder.lrplugin/manual-lenses.txt build/lens-guess
+          zip -qr build/small/BorderAdder.lrplugin.zip BorderAdder.lrplugin
+          zipinfo build/full/BorderAdder.lrplugin.zip
+          zipinfo build/small/BorderAdder.lrplugin.zip
 
       - uses: actions/upload-artifact@v7
         with:
           name: BorderAdder
-          path: BorderAdder.lrplugin.zip
+          path: build/full/BorderAdder.lrplugin.zip
+          if-no-files-found: error
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BorderAdder-without-lens-guess
+          path: build/small/BorderAdder.lrplugin.zip
           if-no-files-found: error
           compression-level: 0

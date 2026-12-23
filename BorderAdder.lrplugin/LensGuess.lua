@@ -1,5 +1,6 @@
 -- Guesses which manual lens took a photo, from how much of the scene the picture shows.
 
+local LrFileUtils = import 'LrFileUtils'
 local LrPathUtils = import 'LrPathUtils'
 
 local Process = require 'Process'
@@ -34,6 +35,11 @@ local function round(number)
 	return math.floor(number + 0.5)
 end
 
+-- The plug-in also comes in a small version without the lens estimator and the list of manual lenses.
+function LensGuess.isIncluded()
+	return LrFileUtils.exists(MODEL) ~= false
+end
+
 -- Returns a list of { name, focal }.
 function LensGuess.parseLenses(text)
 	local lenses = {}
@@ -47,6 +53,11 @@ function LensGuess.parseLenses(text)
 		end
 	end
 	return lenses
+end
+
+-- Returns the lenses to choose from, which are none in the version that can't guess.
+function LensGuess.readLenses(path)
+	return LensGuess.isIncluded() and LensGuess.parseLenses(LrFileUtils.readFile(path)) or {}
 end
 
 -- A camera that recorded the focal length had a lens it could talk to, so it wasn't a manual one.

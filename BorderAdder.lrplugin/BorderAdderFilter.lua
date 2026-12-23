@@ -120,7 +120,7 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 		settings = settings,
 		patterns = parsePatterns(settings),
 		names = readNames(),
-		manualLenses = LensGuess.parseLenses(LrFileUtils.readFile(MANUAL_LENSES_PATH)),
+		manualLenses = LensGuess.readLenses(MANUAL_LENSES_PATH),
 	}
 
 	local workFolder = LrFileUtils.chooseUniqueFileName(

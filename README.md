@@ -12,12 +12,19 @@ and the bottom right one shows the date, lens, shutter speed and aperture. You c
 
 ### From a GitHub build
 
-This is a complete plug-in for macOS and Windows, with the lens model included.
+Each build makes two versions of the plug-in. Both work on macOS and Windows:
+
+| Download | Size | Guesses manual lenses |
+| --- | --- | --- |
+| **BorderAdder** | 146 MB | Yes, see Manual lenses |
+| **BorderAdder-without-lens-guess** | 26 MB | No. A photo without lens data gets no lens name. |
+
+Everything else is the same, and export presets work in both. Install one of them, not both.
 
 1. Sign in to GitHub, or the download isn't offered.
 2. Open [Actions](https://github.com/Sateviss/LR-BorderAdder/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
    and click the newest run with a green check mark.
-3. Under Artifacts at the bottom, download **BorderAdder**. GitHub keeps it for 90 days; after that, start a new
+3. Under Artifacts at the bottom, download the version you want. GitHub keeps it for 90 days; after that, start a new
    build with Run workflow.
 4. Unzip it, then unzip the `BorderAdder.lrplugin.zip` inside. Your browser may already have done the first one.
 5. Put `BorderAdder.lrplugin` in a permanent place, such as your Documents folder.
@@ -26,16 +33,15 @@ This is a complete plug-in for macOS and Windows, with the lens model included.
    `xattr -dr com.apple.quarantine ~/Documents/BorderAdder.lrplugin`
 7. In Lightroom Classic: File > Plug-in Manager > Add, then choose the folder.
 
-To update, replace the folder and click Reload Plug-in in the Plug-in Manager. Keep your own `names.txt` and
+To update or to switch versions, replace the folder and click Reload Plug-in in the Plug-in Manager. Keep your own `names.txt` and
 `manual-lenses.txt` if you changed them.
 
 ### From the repository
 
 1. Clone it, and download
    [litecalib_vits.onnx](https://huggingface.co/mprib/litecalib-onnx/resolve/main/litecalib_vits.onnx) (109 MB) into
-   `BorderAdder.lrplugin/lens-estimator`. It is too big for GitHub. Only the guess for manual lenses uses it, but
-   without it, exporting a photo from such a lens fails. If you don't need the guess, empty the list in
-   `manual-lenses.txt` instead.
+   `BorderAdder.lrplugin/lens-estimator`. It is too big for GitHub. Only the guess for manual lenses uses it, and
+   without it the plug-in works like the version that has no guess.
 2. In Lightroom Classic: File > Plug-in Manager > Add, then choose `BorderAdder.lrplugin`.
 
 ## Use
@@ -160,6 +166,8 @@ listed.
 
 ## Manual lenses
 
+This part isn't in the version without the lens guess.
+
 When a photo has no lens and no focal length, the plug-in estimates the focal length from the picture. It uses
 the sensor size from the photo's EXIF data and your Lightroom crop, then picks the lens in
 `BorderAdder.lrplugin/manual-lenses.txt` that fits best. If none fits well, `{lens}` is empty.
@@ -177,12 +185,13 @@ Add a lens as `name in the caption = focal length in mm`. Leave the list empty t
 From this folder, with a Lua such as the `texlua` that comes with TeX Live:
 
 - `texlua tests/run.lua` checks the plug-in without Lightroom.
-- `texlua tests/programs.lua` exports a sample picture with the bundled programs.
+- `texlua tests/programs.lua` exports a sample picture with the bundled programs. Add `without-lens-guess` to test
+  a plug-in that has no lens estimator.
 - `texlua tests/captions.lua` compares the default caption with the original script's for the photos on the
   author's Mac. It does nothing elsewhere.
 
 GitHub runs the first two on macOS and Windows after every push to `main`, with a freshly built lens estimator, and
-then packages the plug-in. See Install.
+then packages both versions of the plug-in. See Install.
 
 ## Bundled software
 

@@ -1,5 +1,6 @@
 -- Exports tests/sample.jpg with the bundled programs for this system.
 -- From the folder that contains BorderAdder.lrplugin: texlua tests/programs.lua
+-- Add without-lens-guess to test the version that has no lens estimator.
 
 package.path = 'tests/?.lua;' .. package.path
 local Lightroom = require 'lightroom'
@@ -11,6 +12,7 @@ local Pattern = require 'Pattern'
 local Process = require 'Process'
 local Renderer = require 'Renderer'
 
+local WITH_GUESS = arg[1] ~= 'without-lens-guess'
 local WIDTH, HEIGHT = 900, 600
 local FOCAL = 24
 local FONTS_TO_TRY = 12
@@ -113,11 +115,16 @@ end
 
 local input = paths.child(folder, 'sample.jpg')
 files.copy(paths.child('tests', 'sample.jpg'), input)
-local estimate = Lightroom.inTask(LensGuess.estimate, photo {}, input)
-check('estimated focal length', estimate and math.abs(estimate / FOCAL - 1) < 0.15, estimate)
+check('lens guess is ' .. (WITH_GUESS and 'included' or 'left out'), LensGuess.isIncluded() == WITH_GUESS,
+	LensGuess.isIncluded())
+if WITH_GUESS then
+	local estimate = Lightroom.inTask(LensGuess.estimate, photo {}, input)
+	check('estimated focal length', estimate and math.abs(estimate / FOCAL - 1) < 0.15, estimate)
+end
 
 local path, caption = export { lens = '----', shutterSpeed = 1 / 1500 }
-check('caption of a manual lens', caption == '14 Jun 2025, Viltrox 24mm, 1/1500s', caption)
+check('caption of a manual lens',
+	caption == (WITH_GUESS and '14 Jun 2025, Viltrox 24mm, 1/1500s' or '14 Jun 2025, 1/1500s'), caption)
 checkImage('original shape', path, WIDTH + 54, HEIGHT + 54)
 
 path, caption = export({ lens = 'E PZ 16-50mm F3.5-5.6 OSS', focalLength = 24 },
