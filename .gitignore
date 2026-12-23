@@ -5,3 +5,6 @@
 
 # Microsoft's Courier New can't be redistributed; macOS and Windows come with it.
 /BorderAdder.lrplugin/COUR.TTF
+
+# Made by the build workflow.
+/build/

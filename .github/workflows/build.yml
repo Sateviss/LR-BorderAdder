@@ -1,0 +1,131 @@
+# Builds the lens estimator on macOS and Windows, tests the plug-in with it, and packages one plug-in for both.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ESTIMATOR: BorderAdder.lrplugin/lens-estimator
+  MODEL: BorderAdder.lrplugin/lens-estimator/litecalib_vits.onnx
+  MODEL_URL: https://huggingface.co/mprib/litecalib-onnx/resolve/160547140ecc9325c2c6f540d2011f139f557df7/litecalib_vits.onnx
+  MODEL_SHA256: 3c0f4ba93764fed539ea80fbff47d55dcc3d18eabac1c0898d48e113dbe136f4
+  ONNXRUNTIME_URL: https://github.com/microsoft/onnxruntime/releases/download/v1.32.0
+  # The version Lightroom uses.
+  LUA_URL: https://www.lua.org/ftp/lua-5.1.5.tar.gz
+  LUA_SHA256: 2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333
+
+jobs:
+  estimator:
+    name: Build and test (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: mac
+            runner: macos-latest
+            program: focal
+            onnxruntime: onnxruntime-osx-arm64-1.32.0.tgz
+            onnxruntime_sha256: 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043
+          - system: win
+            runner: windows-latest
+            program: focal.exe
+            onnxruntime: onnxruntime-win-x64-1.32.0.zip
+            onnxruntime_sha256: aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the model, ONNX Runtime and Lua
+        shell: bash
+        run: |
+          fetch() {
+            curl -sSfL --retry 3 -o "$2" "$1"
+            echo "$3  $2" | shasum -a 256 -c
+          }
+          mkdir -p build/onnxruntime build/lua
+          fetch "$MODEL_URL" "$MODEL" "$MODEL_SHA256"
+          fetch "$ONNXRUNTIME_URL/${{ matrix.onnxruntime }}" "build/${{ matrix.onnxruntime }}" "${{ matrix.onnxruntime_sha256 }}"
+          fetch "$LUA_URL" build/lua.tar.gz "$LUA_SHA256"
+          tar -xzf build/lua.tar.gz -C build/lua --strip-components 1
+          case "${{ matrix.onnxruntime }}" in
+            *.zip) unzip -q "build/${{ matrix.onnxruntime }}" -d build/unpacked && mv build/unpacked/*/* build/onnxruntime ;;
+            *) tar -xzf "build/${{ matrix.onnxruntime }}" -C build/onnxruntime --strip-components 1 ;;
+          esac
+
+      - name: Build (macOS)
+        if: matrix.system == 'mac'
+        run: |
+          clang -O2 -Wall -arch arm64 -mmacosx-version-min=14.0 -Ibuild/onnxruntime/include estimator-source/focal.c \
+            "$ESTIMATOR/mac/libonnxruntime.1.dylib" -Wl,-rpath,@loader_path -o "$ESTIMATOR/mac/focal"
+          make -C build/lua posix
+          cp build/lua/src/lua build/lua-test
+
+      - name: Build (Windows)
+        if: matrix.system == 'win'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cl /nologo /O2 /MT /W3 /Ibuild\onnxruntime\include estimator-source\focal.c /Fobuild\ /Fe:BorderAdder.lrplugin\lens-estimator\win\focal.exe build\onnxruntime\lib\onnxruntime.lib || exit /b 1
+          mkdir build\lua-objects build\lua-compiler
+          move build\lua\src\luac.c build\lua-compiler
+          move build\lua\src\print.c build\lua-compiler
+          cl /nologo /O2 /MT /D_CRT_SECURE_NO_WARNINGS build\lua\src\*.c /Fobuild\lua-objects\ /Fe:build\lua-test.exe || exit /b 1
+
+      - name: Test the plug-in without Lightroom
+        shell: bash
+        run: ./build/lua-test tests/run.lua
+
+      - name: Export a photo with the bundled programs
+        shell: bash
+        run: ./build/lua-test tests/programs.lua
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: estimator-${{ matrix.system }}
+          path: ${{ env.ESTIMATOR }}/${{ matrix.system }}/${{ matrix.program }}
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Package
+    needs: estimator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: estimator-mac
+          path: ${{ env.ESTIMATOR }}/mac
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: estimator-win
+          path: ${{ env.ESTIMATOR }}/win
+
+      # Zipped here, because the zip GitHub makes doesn't keep the Mac programs runnable.
+      - name: Zip the plug-in
+        run: |
+          curl -sSfL --retry 3 -o "$MODEL" "$MODEL_URL"
+          echo "$MODEL_SHA256  $MODEL" | sha256sum -c
+          chmod +x "$ESTIMATOR/mac/focal"
+          zip -qr BorderAdder.lrplugin.zip BorderAdder.lrplugin
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BorderAdder
+          path: BorderAdder.lrplugin.zip
+          if-no-files-found: error
+          compression-level: 0

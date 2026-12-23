@@ -109,8 +109,12 @@ Add a lens as `name in the caption = focal length in mm`. Leave the list empty t
 From this folder, with a Lua such as the `texlua` that comes with TeX Live:
 
 - `texlua tests/run.lua` checks the plug-in without Lightroom.
+- `texlua tests/programs.lua` exports a sample picture with the bundled programs.
 - `texlua tests/captions.lua` compares the default caption with the original script's for the photos on the
   author's Mac. It does nothing elsewhere.
+
+GitHub runs the first two on macOS and Windows after every push to `main`, with a freshly built lens estimator. The
+result is a ready plug-in for both systems, model included: open the run under Actions and download BorderAdder.
 
 ## Bundled software
 

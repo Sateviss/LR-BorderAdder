@@ -1,7 +1,9 @@
 -- Stand-ins for the parts of Lightroom the plugin uses, so its modules load outside Lightroom.
 -- Run the tests from the folder that contains BorderAdder.lrplugin.
 
-local HOME = os.getenv('HOME')
+local WINDOWS = package.config:sub(1, 1) == '\\'
+local SEPARATOR = WINDOWS and '\\' or '/'
+local HOME = os.getenv(WINDOWS and 'USERPROFILE' or 'HOME')
 -- Lightroom doesn't offer this function to plug-ins.
 os.getenv = nil
 
@@ -12,7 +14,7 @@ local Lightroom = {
 }
 
 _PLUGIN = { path = 'BorderAdder.lrplugin' }
-WIN_ENV = false
+WIN_ENV = WINDOWS
 package.path = _PLUGIN.path .. '/?.lua;' .. package.path
 
 local function readFile(path)
@@ -21,6 +23,21 @@ local function readFile(path)
 	file:close()
 	return content
 end
+
+-- Runs a command that is written differently for each system, and returns whether it worked.
+local function shell(windows, mac, ...)
+	local result = os.execute((WINDOWS and windows or mac):format(...))
+	return result == true or result == 0
+end
+
+-- File operations that really happen. The plain stand-ins below leave the disk alone.
+Lightroom.realFiles = {
+	createAllDirectories = function(path) return shell('mkdir "%s"', 'mkdir -p "%s"', path) end,
+	copy = function(from, to) return shell('copy /y "%s" "%s" >nul', 'cp "%s" "%s"', from, to) end,
+	delete = function(path)
+		return os.remove(path) or shell('rmdir /s /q "%s"', 'rm -r "%s"', path)
+	end,
+}
 
 -- Lightroom refuses to read metadata outside a task, so the stand-ins do too.
 local taskDepth = 0
@@ -88,27 +105,29 @@ local modules = {
 	LrFileUtils = {
 		readFile = readFile,
 		exists = function(path)
-			if os.execute("test -d '" .. path .. "'") then return true end
 			local file = io.open(path, 'rb')
-			if file then file:close() end
-			return file ~= nil
+			if file then
+				file:close()
+				return true
+			end
+			return shell('if not exist "%s" exit 1', 'test -e "%s"', path)
 		end,
 		chooseUniqueFileName = function(path) return path end,
 		createAllDirectories = function() return true end,
 		delete = function() return true end,
 		copy = function() return true end,
 		recursiveFiles = function(folder)
-			local list = io.popen("find '" .. folder .. "' -type f 2>/dev/null")
-			return list:lines()
+			local command = WINDOWS and 'dir /s /b /a-d "%s" 2>nul' or 'find "%s" -type f 2>/dev/null'
+			return io.popen(command:format(folder)):lines()
 		end,
 	},
 	LrPathUtils = {
-		child = function(folder, name) return folder .. '/' .. name end,
-		removeExtension = function(path) return (path:gsub('%.[^./]*$', '')) end,
+		child = function(folder, name) return folder .. SEPARATOR .. name end,
+		removeExtension = function(path) return (path:gsub('%.[^./\\]*$', '')) end,
 		addExtension = function(path, extension) return path .. '.' .. extension end,
-		replaceExtension = function(path, extension) return (path:gsub('%.[^./]*$', '')) .. '.' .. extension end,
+		replaceExtension = function(path, extension) return (path:gsub('%.[^./\\]*$', '')) .. '.' .. extension end,
 		getStandardFilePath = function(name) return name == 'home' and HOME or '/nonexistent' end,
-		extension = function(path) return path:match('%.([^./]*)$') end,
+		extension = function(path) return path:match('%.([^./\\]*)$') end,
 	},
 	LrShell = { revealInShell = function() end },
 	LrTasks = {
