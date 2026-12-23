@@ -88,22 +88,26 @@ local function export(values, settings)
 	return output, captions[#captions]
 end
 
--- Returns the image's width and height, and how dark the darkest pixel under the photo is, from 0 to 1.
-local function measure(path, border)
+-- Returns the image's width and height, and how dark the darkest pixels above and below the photo are, from 0 to 1.
+local function measure(path)
+	-- The part of the border that is sure to hold no pixel of the photo.
+	local strip = string.format('%dx%d+0+0', WIDTH, WIDTH * 0.03 - 4)
 	local output = Lightroom.inTask(Process.magick, {
 		'-read ' .. Process.magickQuote(path),
 		"-format '%w %h ' -write info:-",
-		string.format('-gravity South -crop %dx%d+0+0 +repage', WIDTH, border - 4),
-		"-format '%[fx:1-minima]\\n' -write info:-",
+		"-format '%[fx:1-minima] '",
+		"( +clone -gravity North -crop " .. strip .. " +repage -write info:- +delete )",
+		"( +clone -gravity South -crop " .. strip .. " +repage -write info:- +delete )",
 	}, path, 'ImageMagick could not read the result')
-	local width, height, ink = output:match('(%d+) (%d+) ([%d.e+-]+)')
-	return tonumber(width), tonumber(height), tonumber(ink)
+	local width, height, top, bottom = output:match('(%d+) (%d+) ([%d.e+-]+) ([%d.e+-]+)')
+	return tonumber(width), tonumber(height), tonumber(top), tonumber(bottom)
 end
 
-local function checkImage(name, path, width, height)
-	local actualWidth, actualHeight, ink = measure(path, WIDTH * 0.03)
-	check(name, actualWidth == width and actualHeight == height and ink > 0.5,
-		string.format('%s x %s, ink %s', tostring(actualWidth), tostring(actualHeight), tostring(ink)))
+local function checkImage(name, path, width, height, hasTopText)
+	local actualWidth, actualHeight, top, bottom = measure(path)
+	check(name, actualWidth == width and actualHeight == height and bottom > 0.5 and (top > 0.5) == (hasTopText or false),
+		string.format('%s x %s, ink at the top %s, at the bottom %s', tostring(actualWidth), tostring(actualHeight),
+			tostring(top), tostring(bottom)))
 end
 
 local input = paths.child(folder, 'sample.jpg')
@@ -119,6 +123,9 @@ path, caption = export({ lens = 'E PZ 16-50mm F3.5-5.6 OSS', focalLength = 24 },
 	{ shape = 'square', leftText = [[50% & "quoted" it's \\ Тверь]] })
 check('caption of a known lens', caption == '14 Jun 2025, Sony 16-50', caption)
 checkImage('square shape and special characters', path, WIDTH + 54, WIDTH + 54)
+
+path = export({ focalLength = 24, title = 'Room' }, { topLeftText = '{title}', topRightText = '{focal} mm' })
+checkImage('text at the top', path, WIDTH + 54, HEIGHT + 54, true)
 
 local names = Fonts.names()
 check('installed fonts', #names > 1, #names)

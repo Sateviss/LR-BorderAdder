@@ -16,8 +16,18 @@ local Renderer = require 'Renderer'
 local NAMES_PATH = LrPathUtils.child(_PLUGIN.path, 'names.txt')
 local MANUAL_LENSES_PATH = LrPathUtils.child(_PLUGIN.path, 'manual-lenses.txt')
 
+-- The settings that hold a caption, and what messages call them.
+local CAPTIONS = {
+	{ key = 'topLeftText', title = 'The top left text' },
+	{ key = 'topRightText', title = 'The top right text' },
+	{ key = 'leftText', title = 'The bottom left text' },
+	{ key = 'rightText', title = 'The bottom right text' },
+}
+
 local exportPresetFields = {
 	{ key = 'shape', default = 'original' },
+	{ key = 'topLeftText', default = '' },
+	{ key = 'topRightText', default = '' },
 	{ key = 'leftText', default = 'example.com/photography' },
 	{ key = 'rightText', default = '{date}[, {lens}][, {shutter}s][, f{aperture}]' },
 	{ key = 'unknownLens', default = 'skip' },
@@ -40,13 +50,18 @@ local function checkSettings(settings)
 	end
 end
 
-local function parsePattern(title, text)
-	local pattern, problem = Pattern.parse(text or '', Fields.byName)
-	if not pattern then
-		LrErrors.throwUserError(title .. ' cannot be used. ' .. problem
-			.. ' Correct it under Border and caption in the Export dialog.')
+-- Returns a table of setting -> pattern.
+local function parsePatterns(settings)
+	local patterns = {}
+	for _, caption in ipairs(CAPTIONS) do
+		local pattern, problem = Pattern.parse(settings[caption.key] or '', Fields.byName)
+		if not pattern then
+			LrErrors.throwUserError(caption.title .. ' cannot be used. ' .. problem
+				.. ' Correct it under Border and caption in the Export dialog.')
+		end
+		patterns[caption.key] = pattern
 	end
-	return pattern
+	return patterns
 end
 
 local function readNames()
@@ -71,7 +86,7 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 	})
 
 	local borderedPath = LrPathUtils.addExtension(LrPathUtils.removeExtension(renderedPath) .. '-bordered', 'jpg')
-	Renderer.render {
+	local drawing = {
 		input = renderedPath,
 		output = borderedPath,
 		shape = settings.shape,
@@ -79,10 +94,12 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 		fontPath = job.fontPath,
 		textPercent = settings.textPercent,
 		textOffsetPercent = settings.textOffsetPercent,
-		leftText = Pattern.evaluate(job.leftPattern, valueOf),
-		rightText = Pattern.evaluate(job.rightPattern, valueOf),
 		quality = math.floor(settings.LR_jpeg_quality * 100 + 0.5),
 	}
+	for key, pattern in pairs(job.patterns) do
+		drawing[key] = Pattern.evaluate(pattern, valueOf)
+	end
+	Renderer.render(drawing)
 
 	-- By now Lightroom has settled what to do about existing files, so one still here is to be replaced.
 	if LrFileUtils.exists(destinationPath) then
@@ -101,8 +118,7 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 	checkSettings(settings)
 	local job = {
 		settings = settings,
-		leftPattern = parsePattern('The left text', settings.leftText),
-		rightPattern = parsePattern('The right text', settings.rightText),
+		patterns = parsePatterns(settings),
 		names = readNames(),
 		manualLenses = LensGuess.parseLenses(LrFileUtils.readFile(MANUAL_LENSES_PATH)),
 	}

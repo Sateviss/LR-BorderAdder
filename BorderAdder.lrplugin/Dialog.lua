@@ -152,9 +152,13 @@ function Dialog.section(f, propertyTable, namesPath, manualLensesPath)
 				},
 			},
 		},
-		patternRow('Left text:', 'leftText'),
+		patternRow('Top left text:', 'topLeftText'),
+		previewRow 'topLeftText',
+		patternRow('Top right text:', 'topRightText'),
+		previewRow 'topRightText',
+		patternRow('Bottom left text:', 'leftText'),
 		previewRow 'leftText',
-		patternRow('Right text:', 'rightText'),
+		patternRow('Bottom right text:', 'rightText'),
 		previewRow 'rightText',
 		f:row {
 			label '',
@@ -185,7 +189,7 @@ function Dialog.section(f, propertyTable, namesPath, manualLensesPath)
 		},
 		percentRow('Border:', 'borderPercent', 50),
 		percentRow('Text size:', 'textPercent', 10),
-		percentRow('Text above bottom edge:', 'textOffsetPercent', 50),
+		percentRow('Text from edge:', 'textOffsetPercent', 50),
 	}
 end
 

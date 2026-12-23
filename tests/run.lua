@@ -299,6 +299,8 @@ local defaults = {}
 for _, field in ipairs(Filter.exportPresetFields) do
 	defaults[field.key] = field.default
 end
+check('default top left text', defaults.topLeftText, '')
+check('default top right text', defaults.topRightText, '')
 check('default left text', defaults.leftText, 'example.com/photography')
 check('default right text', defaults.rightText, '{date}[, {lens}][, {shutter}s][, f{aperture}]')
 check('default unknown lens', defaults.unknownLens, 'skip')
@@ -349,6 +351,10 @@ do
 	export({ leftText = '{title}', rightText = '' }, { Lightroom.photo(values) })
 	check('left pattern', jobs[1].leftText, 'T')
 	check('empty right text', jobs[1].rightText, '')
+	check('no top left text', jobs[1].topLeftText, '')
+	export({ topLeftText = '{title}', topRightText = 'ISO [{iso}]' }, { Lightroom.photo(values) })
+	check('top left pattern', jobs[1].topLeftText, 'T')
+	check('top right pattern', jobs[1].topRightText, 'ISO ')
 
 	local known, unknown = Lightroom.photo(values), Lightroom.photo { lens = 'New' }
 	export({}, { unknown, known })
@@ -359,7 +365,10 @@ do
 	export({ unknownLens = 'fullName' }, { unknown })
 	check('unknown lens setting reaches the caption', jobs[1].rightText, 'New')
 
-	for key, title in pairs { leftText = 'The left text', rightText = 'The right text' } do
+	for key, title in pairs {
+		topLeftText = 'The top left text', topRightText = 'The top right text',
+		leftText = 'The bottom left text', rightText = 'The bottom right text',
+	} do
 		local photo = Lightroom.photo(values)
 		local success, message = export({ [key] = '{date' }, { photo })
 		check('invalid ' .. key .. ' stops the export', success, false)
@@ -393,8 +402,13 @@ do
 		local previews = find(section, function(view)
 			return view.kind == 'static_text' and type(view.title) == 'table'
 		end)
-		local function preview(index)
-			return previews[index].title.binding.operation(nil, settings, true)
+		local function preview(key)
+			for _, view in ipairs(previews) do
+				if view.title.binding.keys[1] == key then
+					return view.title.binding.operation(nil, settings, true)
+				end
+			end
+			error('no preview for ' .. key)
 		end
 		return section, preview, settings, previews
 	end
@@ -402,22 +416,25 @@ do
 	local photo = Lightroom.photo { lens = 'New', title = 'A {b} [c]', dateTimeOriginalISO8601 = '2025-06-14T10:00:00' }
 	Lightroom.selectedPhotos = { photo, Lightroom.photo {} }
 	local section, preview, settings, previews = open {}
-	check('two previews', #previews, 2)
-	check('preview while loading', preview(1), 'Reading the selected photo...')
+	check('previews', #previews, 4)
+	check('preview while loading', preview 'leftText', 'Reading the selected photo...')
 	check('nothing read before the task runs', photo.readCount, 0)
 	Lightroom.runPendingTasks()
 	check('loading redraws the previews', settings.previewLoaded, true)
 	local readCount = photo.readCount
-	check('left preview', preview(1), 'example.com/photography')
-	contains('preview reports an unknown lens', preview(2), 'Unknown lens "New"')
+	check('left preview', preview 'leftText', 'example.com/photography')
+	contains('preview reports an unknown lens', preview 'rightText', 'Unknown lens "New"')
 	settings.unknownLens = 'omit'
-	check('preview follows the lens option', preview(2), '14 Jun 2025')
+	check('preview follows the lens option', preview 'rightText', '14 Jun 2025')
+	check('top preview', preview 'topLeftText', '')
+	settings.topRightText = '{title}'
+	check('top preview follows the pattern', preview 'topRightText', 'A {b} [c]')
 	settings.leftText = '{title}'
-	check('preview follows the pattern', preview(1), 'A {b} [c]')
+	check('preview follows the pattern', preview 'leftText', 'A {b} [c]')
 	settings.leftText = '{titel}'
-	check('preview shows the problem', preview(1), 'There is no field called "titel" (position 1).')
+	check('preview shows the problem', preview 'leftText', 'There is no field called "titel" (position 1).')
 	settings.leftText = nil
-	check('preview of no text', preview(1), '')
+	check('preview of no text', preview 'leftText', '')
 	check('previews read no metadata', photo.readCount, readCount)
 	for key, count in pairs(photo.reads) do
 		check('snapshot reads ' .. key .. ' at most twice', count <= 2, true)
@@ -436,19 +453,19 @@ do
 	Lightroom.selectedPhotos = { Lightroom.photo { lens = '----' } }
 	_, preview = open {}
 	Lightroom.runPendingTasks()
-	check('preview of a manual lens', preview(2), '(lens guessed on export)')
+	check('preview of a manual lens', preview 'rightText', '(lens guessed on export)')
 
 	Lightroom.selectedPhotos = {}
 	_, preview, settings = open {}
 	Lightroom.runPendingTasks()
-	check('preview without a photo', preview(2), 'Select a photo to see a preview.')
+	check('preview without a photo', preview 'rightText', 'Select a photo to see a preview.')
 	settings.rightText = '['
-	contains('problem without a photo', preview(2), 'no "]" after it')
+	contains('problem without a photo', preview 'rightText', 'no "]" after it')
 
 	Lightroom.selectedPhotos = { { getRawMetadata = function() error('catalog busy', 0) end } }
 	_, preview = open {}
 	Lightroom.runPendingTasks()
-	check('preview after a read failure', preview(1), 'No preview: catalog busy')
+	check('preview after a read failure', preview 'leftText', 'No preview: catalog busy')
 end
 
 print(string.format('%d passed, %d failed', passed, failed))

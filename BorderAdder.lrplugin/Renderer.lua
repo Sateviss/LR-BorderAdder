@@ -40,7 +40,11 @@ local function drawing(job)
 	lines[#lines + 1] = '-pointsize ' .. ofLongSide(job.textPercent)
 	lines[#lines + 1] = '-set option:textx ' .. ofLongSide(job.borderPercent)
 	lines[#lines + 1] = '-set option:texty ' .. ofLongSide(job.textOffsetPercent)
-	for gravity, text in pairs { SouthWest = job.leftText, SouthEast = job.rightText } do
+	local texts = {
+		NorthWest = job.topLeftText, NorthEast = job.topRightText,
+		SouthWest = job.leftText, SouthEast = job.rightText,
+	}
+	for gravity, text in pairs(texts) do
 		if text ~= '' then
 			lines[#lines + 1] = '-gravity ' .. gravity .. " -annotate '+%[textx]+%[texty]' " .. quote(literal(text))
 		end

@@ -1,12 +1,12 @@
 # BorderAdder for Lightroom Classic
 
-An export step that adds a white border and two captions. By default, the left one is `example.com/photography`
-and the right one shows the date, lens, shutter speed and aperture. You can change both. Works on Apple Silicon Macs and 64-bit Windows.
+An export step that adds a white border and up to four captions. By default, the bottom left one is `example.com/photography`
+and the bottom right one shows the date, lens, shutter speed and aperture. You can change them all. Works on Apple Silicon Macs and 64-bit Windows.
 
 | Original shape, default captions | Square, with other captions and Futura |
 | --- | --- |
 | ![A seagull and its chick on a nest, with a white border. Under the photo: example.com/photography, and 19 Jul 2026, Sony 55-210, 1/250s, f5.6](docs/original.jpg) | ![Red cabins by a harbour under a mountain, on a white square. At the bottom: Sony a6600, Sony 16-50, and 20 July 2026, 1/350s, f4.5, ISO 100](docs/square.jpg) |
-| Left: `example.com/photography`<br>Right: `{date}[, {lens}][, {shutter}s][, f{aperture}]` | Left: `{camera}[, {lens}]`<br>Right: `{date:D MMMM YYYY}[, {shutter}s][, f{aperture}][, ISO {iso}]` |
+| Bottom left: `example.com/photography`<br>Bottom right: `{date}[, {lens}][, {shutter}s][, f{aperture}]` | Bottom left: `{camera}[, {lens}]`<br>Bottom right: `{date:D MMMM YYYY}[, {shutter}s][, f{aperture}][, ISO {iso}]` |
 
 ## Install
 
@@ -49,7 +49,8 @@ name of `PROCESSED_` plus the file name under File Naming.
 
 ## Captions
 
-Type any text in Left text and Right text. A name in braces is replaced by the photo's own value. The preview
+There are four captions: left and right at the top, and left and right at the bottom. The top ones start out empty.
+An empty box adds no text. A name in braces is replaced by the photo's own value. The preview
 below each box shows the result for the first selected photo, or says what is wrong with the text.
 
 | You type | You get |
