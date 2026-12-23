@@ -34,11 +34,14 @@ jobs:
           - system: mac
             runner: macos-latest
             program: focal
+            unpack: tar
             onnxruntime: onnxruntime-osx-arm64-1.32.0.tgz
             onnxruntime_sha256: 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043
           - system: win
             runner: windows-latest
             program: focal.exe
+            # Windows' own tar can read zip files; the one in Git's shell can't.
+            unpack: C:/Windows/System32/tar.exe
             onnxruntime: onnxruntime-win-x64-1.32.0.zip
             onnxruntime_sha256: aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127
     runs-on: ${{ matrix.runner }}
@@ -59,10 +62,7 @@ jobs:
           fetch "$ONNXRUNTIME_URL/${{ matrix.onnxruntime }}" "build/${{ matrix.onnxruntime }}" "${{ matrix.onnxruntime_sha256 }}"
           fetch "$LUA_URL" build/lua.tar.gz "$LUA_SHA256"
           tar -xzf build/lua.tar.gz -C build/lua --strip-components 1
-          case "${{ matrix.onnxruntime }}" in
-            *.zip) unzip -q "build/${{ matrix.onnxruntime }}" -d build/unpacked && mv build/unpacked/*/* build/onnxruntime ;;
-            *) tar -xzf "build/${{ matrix.onnxruntime }}" -C build/onnxruntime --strip-components 1 ;;
-          esac
+          "${{ matrix.unpack }}" -xzf "build/${{ matrix.onnxruntime }}" -C build/onnxruntime --strip-components 1
 
       - name: Build (macOS)
         if: matrix.system == 'mac'
