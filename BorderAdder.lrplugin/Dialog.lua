@@ -10,8 +10,8 @@ local LrView = import 'LrView'
 
 local Fields = require 'Fields'
 local Fonts = require 'Fonts'
-local Lens = require 'Lens'
 local LensGuess = require 'LensGuess'
+local Names = require 'Names'
 local Pattern = require 'Pattern'
 
 local Dialog = {}
@@ -32,8 +32,8 @@ end
 
 -- Loads what the preview needs from the first selected photo, once, because metadata can only be
 -- read inside a task. Returns a function that turns a pattern into its preview.
-local function startPreview(propertyTable, lensNamesPath, manualLensesPath)
-	local photo, lensNames, manualLenses
+local function startPreview(propertyTable, namesPath, manualLensesPath)
+	local photo, names, manualLenses
 	local status = 'Reading the selected photo...'
 
 	-- Bindings watch this key, so changing it redraws the previews.
@@ -42,7 +42,11 @@ local function startPreview(propertyTable, lensNamesPath, manualLensesPath)
 		local success, message = LrTasks.pcall(function()
 			local selected = LrApplication.activeCatalog():getTargetPhotos()[1]
 			if selected then
-				lensNames = Lens.parseNames(LrFileUtils.readFile(lensNamesPath))
+				local problem
+				names, problem = Names.parse(LrFileUtils.readFile(namesPath), Fields.byName)
+				if not names then
+					error(problem, 0)
+				end
 				manualLenses = LensGuess.parseLenses(LrFileUtils.readFile(manualLensesPath))
 				photo = Fields.snapshot(selected)
 			end
@@ -59,7 +63,7 @@ local function startPreview(propertyTable, lensNamesPath, manualLensesPath)
 			return status
 		end
 		local valueOf = Fields.reader(photo, {
-			names = lensNames,
+			names = names,
 			unknownLens = unknownLens,
 			-- The guess needs the exported picture, which doesn't exist yet.
 			guess = function() return LensGuess.applies(photo, manualLenses) and '(lens guessed on export)' end,
@@ -89,11 +93,11 @@ local function startFontList(propertyTable)
 	end)
 end
 
-function Dialog.section(f, propertyTable, lensNamesPath, manualLensesPath)
+function Dialog.section(f, propertyTable, namesPath, manualLensesPath)
 	local bind = LrView.bind
 	local labelWidth = LrView.share 'borderAdderLabelWidth'
 	startFontList(propertyTable)
-	local preview = startPreview(propertyTable, lensNamesPath, manualLensesPath)
+	local preview = startPreview(propertyTable, namesPath, manualLensesPath)
 
 	local function label(title)
 		return f:static_text { title = title, alignment = 'right', width = labelWidth }
@@ -167,8 +171,8 @@ function Dialog.section(f, propertyTable, lensNamesPath, manualLensesPath)
 				},
 			},
 			f:push_button {
-				title = 'Show lens-names.txt',
-				action = function() LrShell.revealInShell(lensNamesPath) end,
+				title = 'Show names.txt',
+				action = function() LrShell.revealInShell(namesPath) end,
 			},
 			f:push_button {
 				title = 'Show manual-lenses.txt',

@@ -1,6 +1,7 @@
 -- The fields a caption pattern can use, and how each is read from a photo and written as text.
 
 local Lens = require 'Lens'
+local Names = require 'Names'
 
 local Fields = {}
 
@@ -129,11 +130,12 @@ local function formatFileName(fileName)
 end
 
 -- raw and formatted are keys for Lightroom's getRawMetadata and getFormattedMetadata.
--- read replaces the plain lookup of that key. A field with a defaultFormat accepts a format.
+-- read replaces the plain lookup of that key, and usesNames says that it looks in names.txt by itself.
+-- A field with a defaultFormat accepts a format.
 Fields.list = {
 	{ name = 'date', raw = 'dateTimeOriginalISO8601', write = formatDate, defaultFormat = 'D MMM YYYY',
 		help = 'capture date, or {date:HH:mm} and so on' },
-	{ name = 'lens', formatted = 'lens', read = Lens.forPhoto, write = formatText,
+	{ name = 'lens', formatted = 'lens', read = Lens.forPhoto, usesNames = true, write = formatText,
 		help = 'short lens name, or a manual lens that fits the picture' },
 	{ name = 'lensfull', formatted = 'lens', read = Lens.fullName, write = formatText,
 		help = 'lens name as Lightroom shows it' },
@@ -162,25 +164,28 @@ for _, field in ipairs(Fields.list) do
 	Fields.byName[field.name] = field
 end
 
-local function read(field, photo, lensOptions)
+local function read(field, photo, options)
 	if field.read then
-		return field.read(photo, lensOptions)
+		return field.read(photo, options)
 	elseif field.raw then
 		return photo:getRawMetadata(field.raw)
 	end
 	return photo:getFormattedMetadata(field.formatted)
 end
 
--- Returns the valueOf function for Pattern.evaluate. lensOptions are those of Lens.forPhoto.
+-- Returns the valueOf function for Pattern.evaluate. options are those of Lens.forPhoto.
 -- Each field is read on first use and only once, because finding the lens may be slow.
-function Fields.reader(photo, lensOptions)
+function Fields.reader(photo, options)
 	local values = {}
 	return function(name, format)
 		local field = Fields.byName[name]
 		if values[name] == nil then
-			values[name] = read(field, photo, lensOptions) or false
+			values[name] = read(field, photo, options) or false
 		end
 		local text = values[name] and field.write(values[name], format)
+		if text and not field.usesNames then
+			text = Names.find(options.names, name, text) or text
+		end
 		return text and text ~= '' and text or nil
 	end
 end

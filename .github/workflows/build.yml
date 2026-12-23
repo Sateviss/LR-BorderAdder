@@ -51,7 +51,8 @@ jobs:
         run: |
           fetch() {
             curl -sSfL --retry 3 -o "$2" "$1"
-            echo "$3  $2" | shasum -a 256 -c
+            echo "$3  $2" > build/checksum
+            sha256sum -c build/checksum
           }
           mkdir -p build/onnxruntime build/lua
           fetch "$MODEL_URL" "$MODEL" "$MODEL_SHA256"

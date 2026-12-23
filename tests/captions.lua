@@ -8,7 +8,7 @@ package.path = 'tests/?.lua;' .. package.path
 local Lightroom = require 'lightroom'
 
 local Fields = require 'Fields'
-local Lens = require 'Lens'
+local Names = require 'Names'
 local Pattern = require 'Pattern'
 local Filter = require 'BorderAdderFilter'
 
@@ -37,7 +37,7 @@ for _, field in ipairs(Filter.exportPresetFields) do
 	defaults[field.key] = field.default
 end
 local pattern = assert(Pattern.parse(defaults.rightText, Fields.byName))
-local lensNames = Lens.parseNames(import('LrFileUtils').readFile('BorderAdder.lrplugin/lens-names.txt'))
+local names = assert(Names.parse(import('LrFileUtils').readFile('BorderAdder.lrplugin/names.txt'), Fields.byName))
 
 -- Lightroom stores the exposure time as a logarithm with six decimals.
 local function asLightroomStores(seconds)
@@ -53,7 +53,7 @@ local function newCaption(date, lens, exposure, fNumber)
 		shutterSpeed = seconds and seconds > 0 and asLightroomStores(seconds) or nil,
 		aperture = tonumber(fNumber),
 	}
-	local valueOf = Fields.reader(photo, { names = lensNames, unknownLens = defaults.unknownLens })
+	local valueOf = Fields.reader(photo, { names = names, unknownLens = defaults.unknownLens })
 	return pcall(Lightroom.inTask, Pattern.evaluate, pattern, valueOf)
 end
 

@@ -1,0 +1,21 @@
+# Nicer names for the values in a caption. Under a field's name in [ ], one per line:
+#     value from the photo = name in the caption
+# This works for every field the Export dialog lists, such as [camera], [creator] or [city].
+# Leave the right side empty to keep a value out of the caption.
+# Changes apply to the next export.
+
+[lens]
+E PZ 16-50mm F3.5-5.6 OSS = Sony 16-50
+30mm F1.4 DC DN | Contemporary 016 = Sigma 30
+18-50mm F2.8 DC DN | Contemporary 021 = Sigma 18-50
+E 55-210mm F4.5-6.3 OSS = Sony 55-210
+E 18-200mm F3.5-6.3 OSS = Sony 18-200
+Viltrox 25mm F1.7 E = Viltrox 25mm
+20.7 mm = DJI Mini 2
+24.0 mm f/1.7 = DJI Mini Pro 4
+
+[camera]
+ILCE-6000 = Sony a6000
+ILCE-6600 = Sony a6600
+FC7303 = DJI Mini 2
+FC8482 = DJI Mini 4 Pro

@@ -4,8 +4,8 @@ package.path = 'tests/?.lua;' .. package.path
 local Lightroom = require 'lightroom'
 
 local Fields = require 'Fields'
-local Lens = require 'Lens'
 local LensGuess = require 'LensGuess'
+local Names = require 'Names'
 local Pattern = require 'Pattern'
 local Renderer = require 'Renderer'
 local Fonts = require 'Fonts'
@@ -26,13 +26,15 @@ local function contains(name, text, part)
 	check(name .. ' (contains "' .. part .. '")', tostring(text):find(part, 1, true) ~= nil, true)
 end
 
-local LENS_NAMES = Lens.parseNames('# comment = no\n Long Lens = Short \nQuiet Lens =\r\nКириллица Р = Р х\n')
+local NAMES = assert(Names.parse('# comment = no\n[lens]\n Long Lens = Short \nQuiet Lens =\r\nКириллица Р = Р х\n'
+	.. ' [camera] \r\nILCE-1 = Sony = One\nILCE-2 =\nShort = wrong\n\n[rating]\n5 = five stars\n[date]\n1 Jan 2000 = millennium\n'
+	.. '[lensfull]\nLate Lens = Later\n[lens]\nLate Lens = Late', Fields.byName))
 
 local function caption(pattern, values, options)
 	local parsed = assert(Pattern.parse(pattern, Fields.byName))
 	local photo = Lightroom.photo(values or {})
 	options = options or {}
-	options.names = options.names or LENS_NAMES
+	options.names = options.names or NAMES
 	options.unknownLens = options.unknownLens or 'skip'
 	return Lightroom.inTask(Pattern.evaluate, parsed, Fields.reader(photo, options)), photo
 end
@@ -181,7 +183,7 @@ do
 	local success, message = pcall(caption, '{lens}', { lens = 'New' })
 	check('unknown, skipped', success, false)
 	check('unknown lens message', message,
-		'Unknown lens "New". Add it to lens-names.txt in the BorderAdder plug-in folder.')
+		'Unknown lens "New". Add it to names.txt in the BorderAdder plug-in folder.')
 
 	local guessedFor, guesses = nil, 0
 	local function guess(photo)
@@ -203,9 +205,36 @@ do
 	caption('{lens}', { lens = 'Long Lens' }, { guess = guess })
 	check('no guess when the lens is known', guesses, 0)
 
-	local file = Lens.parseNames(import('LrFileUtils').readFile('BorderAdder.lrplugin/lens-names.txt'))
-	check('shipped names', file['30mm F1.4 DC DN | Contemporary 016'], 'Sigma 30')
-	check('placeholder is not in the file', file['----'], nil)
+end
+
+-- Nicer names.
+do
+	check('camera', caption('{camera}', { cameraModel = 'ILCE-1' }), 'Sony = One')
+	check('camera kept out', caption('a[, {camera}]', { cameraModel = 'ILCE-2' }), 'a')
+	check('camera not in the list', caption('{camera}', { cameraModel = 'ILCE-3' }), 'ILCE-3')
+	check('number', caption('{rating}', { rating = 5 }), 'five stars')
+	check('number not in the list', caption('{rating}', { rating = 4 }), '4')
+	check('date', caption('{date}', { dateTimeOriginalISO8601 = '2000-01-01' }), 'millennium')
+	check('heading used twice', caption('{lens}', { lens = 'Late Lens' }), 'Late')
+	check('each field has its own names', caption('{lens}, {lensfull}', { lens = 'Late Lens' }), 'Late, Later')
+	check('other fields keep their value', caption('{make}', { cameraMake = 'ILCE-1' }), 'ILCE-1')
+	check('a guessed lens is used as it is', caption('{lens}', {}, { guess = function() return 'Long Lens' end }), 'Long Lens')
+
+	local function wrong(text)
+		local names, message = Names.parse(text, Fields.byName)
+		return names == nil and message or 'no error'
+	end
+	check('unknown heading', wrong '# x\n\n[lense]\na = b',
+		'names.txt has a heading for a field called "lense" on line 3, but there is no such field.')
+	check('no heading', wrong 'a = b', 'Line 1 of names.txt needs a heading such as [lens] above it.')
+	check('no equals sign', wrong '[lens]\r\nab', 'Line 2 of names.txt has no = sign.')
+	check('brackets in a name', assert(Names.parse('[lens]\n[a] = [b]', Fields.byName)).lens['[a]'], '[b]')
+	check('empty file', next(assert(Names.parse('', Fields.byName))), nil)
+
+	local file = assert(Names.parse(import('LrFileUtils').readFile('BorderAdder.lrplugin/names.txt'), Fields.byName))
+	check('shipped lens', file.lens['30mm F1.4 DC DN | Contemporary 016'], 'Sigma 30')
+	check('shipped camera', file.camera['ILCE-6600'], 'Sony a6600')
+	check('placeholder is not in the file', file.lens['----'], nil)
 end
 
 -- Manual lenses.
@@ -270,7 +299,7 @@ local defaults = {}
 for _, field in ipairs(Filter.exportPresetFields) do
 	defaults[field.key] = field.default
 end
-check('default left text', defaults.leftText, 't.me/photographs_plus')
+check('default left text', defaults.leftText, 'example.com/photography')
 check('default right text', defaults.rightText, '{date}[, {lens}][, {shutter}s][, f{aperture}]')
 check('default unknown lens', defaults.unknownLens, 'skip')
 
@@ -313,7 +342,7 @@ do
 	local values = { lens = '30mm F1.4 DC DN | Contemporary 016', shutterSpeed = 1 / 1500, aperture = 4.5,
 		dateTimeOriginalISO8601 = '2025-06-14T10:00:00', title = 'T' }
 	check('default export', export({}, { Lightroom.photo(values) }), true)
-	check('default left caption', jobs[1].leftText, 't.me/photographs_plus')
+	check('default left caption', jobs[1].leftText, 'example.com/photography')
 	check('default right caption', jobs[1].rightText, '14 Jun 2025, Sigma 30, 1/1500s, f4.5')
 	check('quality', jobs[1].quality, 90)
 
@@ -379,7 +408,7 @@ do
 	Lightroom.runPendingTasks()
 	check('loading redraws the previews', settings.previewLoaded, true)
 	local readCount = photo.readCount
-	check('left preview', preview(1), 't.me/photographs_plus')
+	check('left preview', preview(1), 'example.com/photography')
 	contains('preview reports an unknown lens', preview(2), 'Unknown lens "New"')
 	settings.unknownLens = 'omit'
 	check('preview follows the lens option', preview(2), '14 Jun 2025')

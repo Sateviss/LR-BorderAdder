@@ -8,17 +8,17 @@ local LrTasks = import 'LrTasks'
 local Dialog = require 'Dialog'
 local Fields = require 'Fields'
 local Fonts = require 'Fonts'
-local Lens = require 'Lens'
 local LensGuess = require 'LensGuess'
+local Names = require 'Names'
 local Pattern = require 'Pattern'
 local Renderer = require 'Renderer'
 
-local LENS_NAMES_PATH = LrPathUtils.child(_PLUGIN.path, 'lens-names.txt')
+local NAMES_PATH = LrPathUtils.child(_PLUGIN.path, 'names.txt')
 local MANUAL_LENSES_PATH = LrPathUtils.child(_PLUGIN.path, 'manual-lenses.txt')
 
 local exportPresetFields = {
 	{ key = 'shape', default = 'original' },
-	{ key = 'leftText', default = 't.me/photographs_plus' },
+	{ key = 'leftText', default = 'example.com/photography' },
 	{ key = 'rightText', default = '{date}[, {lens}][, {shutter}s][, f{aperture}]' },
 	{ key = 'unknownLens', default = 'skip' },
 	{ key = 'font', default = Fonts.DEFAULT },
@@ -28,7 +28,7 @@ local exportPresetFields = {
 }
 
 local function sectionForFilterInDialog(f, propertyTable)
-	return Dialog.section(f, propertyTable, LENS_NAMES_PATH, MANUAL_LENSES_PATH)
+	return Dialog.section(f, propertyTable, NAMES_PATH, MANUAL_LENSES_PATH)
 end
 
 local function checkSettings(settings)
@@ -49,6 +49,14 @@ local function parsePattern(title, text)
 	return pattern
 end
 
+local function readNames()
+	local names, problem = Names.parse(LrFileUtils.readFile(NAMES_PATH), Fields.byName)
+	if not names then
+		LrErrors.throwUserError(problem .. ' Correct it in the BorderAdder plug-in folder.')
+	end
+	return names
+end
+
 -- job holds what stays the same for every photo of the export.
 local function addBorder(photo, renderedPath, destinationPath, job)
 	if photo:getRawMetadata('isVideo') then
@@ -57,7 +65,7 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 
 	local settings = job.settings
 	local valueOf = Fields.reader(photo, {
-		names = job.lensNames,
+		names = job.names,
 		unknownLens = settings.unknownLens,
 		guess = function() return LensGuess.forPhoto(photo, renderedPath, job.manualLenses) end,
 	})
@@ -95,7 +103,7 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 		settings = settings,
 		leftPattern = parsePattern('The left text', settings.leftText),
 		rightPattern = parsePattern('The right text', settings.rightText),
-		lensNames = Lens.parseNames(LrFileUtils.readFile(LENS_NAMES_PATH)),
+		names = readNames(),
 		manualLenses = LensGuess.parseLenses(LrFileUtils.readFile(MANUAL_LENSES_PATH)),
 	}
 

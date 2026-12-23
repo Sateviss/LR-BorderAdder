@@ -1,16 +1,42 @@
 # BorderAdder for Lightroom Classic
 
-An export step that adds a white border and two captions. By default, the left one is `t.me/photographs_plus`
-and the right one shows the date, lens, shutter speed and aperture. You can change both. Works on Apple Silicon Macs and 64-bit Windows; nothing else to install.
+An export step that adds a white border and two captions. By default, the left one is `example.com/photography`
+and the right one shows the date, lens, shutter speed and aperture. You can change both. Works on Apple Silicon Macs and 64-bit Windows.
+
+| Original shape, default captions | Square, with other captions and Futura |
+| --- | --- |
+| ![A photo of a room with a white border. Under it: example.com/photography, and 14 Jun 2025, Viltrox 24mm, 1/125s](docs/original.jpg) | ![The same photo on a white square. At the bottom: Sony a6600, Sigma 18-50, and 14 June 2025, 1/125s, f4.0, ISO 400](docs/square.jpg) |
+| Left: `example.com/photography`<br>Right: `{date}[, {lens}][, {shutter}s][, f{aperture}]` | Left: `{camera}[, {lens}]`<br>Right: `{date:D MMMM YYYY}[, {shutter}s][, f{aperture}][, ISO {iso}]` |
 
 ## Install
 
-1. Download [litecalib_vits.onnx](https://huggingface.co/mprib/litecalib-onnx/resolve/main/litecalib_vits.onnx)
-   (109 MB) into `BorderAdder.lrplugin/lens-estimator`. It is too big for GitHub. Only the guess for manual
-   lenses uses it, but without it, exporting a photo from such a lens fails. If you don't need the guess, empty
-   the list in `manual-lenses.txt` instead.
-2. Put `BorderAdder.lrplugin` in a permanent place. The same folder works on both systems.
-3. In Lightroom Classic: File > Plug-in Manager > Add, then choose the folder.
+### From a GitHub build
+
+This is a complete plug-in for macOS and Windows, with the lens model included.
+
+1. Sign in to GitHub, or the download isn't offered.
+2. Open [Actions](https://github.com/Sateviss/LR-BorderAdder/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
+   and click the newest run with a green check mark.
+3. Under Artifacts at the bottom, download **BorderAdder**. GitHub keeps it for 90 days; after that, start a new
+   build with Run workflow.
+4. Unzip it, then unzip the `BorderAdder.lrplugin.zip` inside. Your browser may already have done the first one.
+5. Put `BorderAdder.lrplugin` in a permanent place, such as your Documents folder.
+6. On a Mac, macOS blocks programs from downloads that aren't registered with Apple, and these aren't. If you trust
+   this build, clear the download mark in Terminal, with the path to your copy:
+   `xattr -dr com.apple.quarantine ~/Documents/BorderAdder.lrplugin`
+7. In Lightroom Classic: File > Plug-in Manager > Add, then choose the folder.
+
+To update, replace the folder and click Reload Plug-in in the Plug-in Manager. Keep your own `names.txt` and
+`manual-lenses.txt` if you changed them.
+
+### From the repository
+
+1. Clone it, and download
+   [litecalib_vits.onnx](https://huggingface.co/mprib/litecalib-onnx/resolve/main/litecalib_vits.onnx) (109 MB) into
+   `BorderAdder.lrplugin/lens-estimator`. It is too big for GitHub. Only the guess for manual lenses uses it, but
+   without it, exporting a photo from such a lens fails. If you don't need the guess, empty the list in
+   `manual-lenses.txt` instead.
+2. In Lightroom Classic: File > Plug-in Manager > Add, then choose `BorderAdder.lrplugin`.
 
 ## Use
 
@@ -28,7 +54,10 @@ below each box shows the result for the first selected photo, or says what is wr
 
 | You type | You get |
 | --- | --- |
-| `{date}, {camera}` | 14 Jun 2025, ILCE-6400 |
+| `{date}, {camera}` | 14 Jun 2025, Sony a6600 |
+| `{camera}, {focal}mm, ISO {iso}` | Sony a6600, 24mm, ISO 400 |
+| `© {date:YYYY} {creator}` | © 2025 John Smith |
+| `[{city}, ]{country}` | Tver, Russia, or just Russia if the photo has no city |
 | `{date:D MMMM YYYY, HH:mm}` | 14 June 2025, 18:05 |
 | `{title}[ ({city})]` | Old bridge (Tver), or just Old bridge if the photo has no city |
 | `{date}[, {lens}][, {shutter}s][, f{aperture}]` | 14 Jun 2025, Sigma 30, 1/1500s, f4.5 (the default) |
@@ -46,7 +75,7 @@ If a caption has a mistake in it, the export stops before any photo is made.
 | Field | Value |
 | --- | --- |
 | `{date}` | Capture date, like 14 Jun 2025. See below for other formats. |
-| `{lens}` | Short lens name, see Lens names |
+| `{lens}` | Short lens name, see Nicer names |
 | `{lensfull}` | Lens name as Lightroom shows it |
 | `{camera}`, `{make}` | Camera model and maker |
 | `{shutter}` | Shutter speed in seconds, like 1/1500 |
@@ -74,10 +103,36 @@ Write the format after a colon: `{date:DD.MM.YYYY}`. Month names are always in E
 
 Put words in single quotes so their letters aren't read as codes: `{date:D 'of' MMMM}` gives 14 of June.
 
-## Lens names
+## Nicer names
 
-`BorderAdder.lrplugin/lens-names.txt` maps Lightroom's lens names to short ones for `{lens}`. The setting
-"Lens not in the list" says what to do with any other lens:
+`BorderAdder.lrplugin/names.txt` replaces the values cameras write with names you like better. Put them under the
+field's name in square brackets. Any field from the table above works:
+
+```
+[lens]
+30mm F1.4 DC DN | Contemporary 016 = Sigma 30
+
+[camera]
+ILCE-6600 = Sony a6600
+
+[creator]
+John Smith = @johnsmith
+
+[rating]
+5 = five stars
+```
+
+| You type | Without the list | With the list |
+| --- | --- | --- |
+| `{camera}` | ILCE-6600 | Sony a6600 |
+| `{camera}[, {lens}]` | ILCE-6600, 30mm F1.4 DC DN \| Contemporary 016 | Sony a6600, Sigma 30 |
+| `Photo: {creator}` | Photo: John Smith | Photo: @johnsmith |
+
+The left side must match the value exactly. To see it, use the field in a caption and look at the preview; for a
+lens, use `{lensfull}`. Leave the right side empty to keep a value out of the caption.
+
+A value that isn't in the list is used as it is, except for `{lens}`. The setting "Lens not in the list" says what
+to do with those:
 
 - **Don't export the photo** (the default). Lightroom shows the missing name when the export ends.
 - **Use its full name**, as Lightroom shows it.
@@ -113,8 +168,8 @@ From this folder, with a Lua such as the `texlua` that comes with TeX Live:
 - `texlua tests/captions.lua` compares the default caption with the original script's for the photos on the
   author's Mac. It does nothing elsewhere.
 
-GitHub runs the first two on macOS and Windows after every push to `main`, with a freshly built lens estimator. The
-result is a ready plug-in for both systems, model included: open the run under Actions and download BorderAdder.
+GitHub runs the first two on macOS and Windows after every push to `main`, with a freshly built lens estimator, and
+then packages the plug-in. See Install.
 
 ## Bundled software
 
