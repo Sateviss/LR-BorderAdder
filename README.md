@@ -5,7 +5,7 @@ and the right one shows the date, lens, shutter speed and aperture. You can chan
 
 | Original shape, default captions | Square, with other captions and Futura |
 | --- | --- |
-| ![A photo of a room with a white border. Under it: example.com/photography, and 14 Jun 2025, Viltrox 24mm, 1/125s](docs/original.jpg) | ![The same photo on a white square. At the bottom: Sony a6600, Sigma 18-50, and 14 June 2025, 1/125s, f4.0, ISO 400](docs/square.jpg) |
+| ![A seagull and its chick on a nest, with a white border. Under the photo: example.com/photography, and 19 Jul 2026, Sony 55-210, 1/250s, f5.6](docs/original.jpg) | ![Red cabins by a harbour under a mountain, on a white square. At the bottom: Sony a6600, Sony 16-50, and 20 July 2026, 1/350s, f4.5, ISO 100](docs/square.jpg) |
 | Left: `example.com/photography`<br>Right: `{date}[, {lens}][, {shutter}s][, f{aperture}]` | Left: `{camera}[, {lens}]`<br>Right: `{date:D MMMM YYYY}[, {shutter}s][, f{aperture}][, ISO {iso}]` |
 
 ## Install

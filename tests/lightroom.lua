@@ -49,7 +49,8 @@ function Lightroom.inTask(action, ...)
 	if not results[1] then
 		error(results[2], 0)
 	end
-	return unpack and unpack(results, 2) or table.unpack(results, 2)
+	-- Lua 5.1 and later versions keep this function in different places.
+	return (unpack or table.unpack)(results, 2)
 end
 
 local pendingTasks = {}
