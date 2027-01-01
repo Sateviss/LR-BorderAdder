@@ -53,6 +53,13 @@ To update or to switch versions, replace the folder and click Reload Plug-in in 
 The JPEG quality set in the dialog applies to the finished file. For the script's file names, use a custom
 name of `PROCESSED_` plus the file name under File Naming.
 
+### Stopping an export
+
+When you stop an export, Lightroom stops rendering but doesn't tell the plug-in. BorderAdder notices that no new photos
+arrive: it still saves the photo it is working on and usually one or two more, and holds the rest. After 2 minutes
+without a new photo it reports the rest as failed. This also happens when Lightroom needs more than 2 minutes to render
+one photo. If Lightroom has already rendered every photo when you press stop, they are all saved.
+
 ## Captions
 
 There are four captions: left and right at the top, and left and right at the bottom. The top ones start out empty.

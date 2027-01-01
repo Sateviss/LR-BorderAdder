@@ -13,6 +13,7 @@ local LensGuess = require 'LensGuess'
 local Names = require 'Names'
 local Pattern = require 'Pattern'
 local Renderer = require 'Renderer'
+local RenderQueue = require 'RenderQueue'
 
 local NAMES_PATH = LrPathUtils.child(_PLUGIN.path, 'names.txt')
 local MANUAL_LENSES_PATH = LrPathUtils.child(_PLUGIN.path, 'manual-lenses.txt')
@@ -140,19 +141,25 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 		LrErrors.throwUserError(problem .. ' Choose another one under Border and caption in the Export dialog.')
 	end
 
+	local queue = RenderQueue.new(workFolder)
 	local count = 0
 	local renditionOptions = {
-		filterSettings = function(_, exportSettings)
+		filterSettings = function(rendition, exportSettings)
 			-- The photo is saved as JPEG twice, so the first save is at full quality.
 			-- The quality chosen in the dialog applies to the bordered file.
 			exportSettings.LR_jpeg_quality = 1
 			count = count + 1
-			return LrPathUtils.child(workFolder, count .. '.jpg')
+			local path = LrPathUtils.child(workFolder, count .. '.jpg')
+			-- Videos aren't rendered to this path.
+			if not rendition.photo:getRawMetadata('isVideo') then
+				queue:add(rendition, path)
+			end
+			return path
 		end,
 	}
 
 	for sourceRendition, renditionToSatisfy in filterContext:renditions(renditionOptions) do
-		local success, pathOrMessage = sourceRendition:waitForRender()
+		local success, pathOrMessage = queue:wait(sourceRendition, renditionToSatisfy)
 		if success then
 			success, pathOrMessage = LrTasks.pcall(addBorder, sourceRendition.photo, pathOrMessage,
 				renditionToSatisfy.destinationPath, job)

@@ -10,6 +10,7 @@ local Names = require 'Names'
 local Pattern = require 'Pattern'
 local Renderer = require 'Renderer'
 local Fonts = require 'Fonts'
+local RenderQueue = require 'RenderQueue'
 local Filter = require 'BorderAdderFilter'
 
 -- Whether the plug-in is the version that guesses lenses. The tests cover both.
@@ -478,6 +479,95 @@ do
 	check('PNG stops the export', export({ LR_format = 'PNG' }, {}), false)
 	check('size limit stops the export', export({ LR_jpeg_useLimitSize = true }, {}), false)
 	Renderer.render = render
+end
+
+-- Saving while Lightroom renders.
+do
+	local tasks, files, dates = import 'LrTasks', import 'LrFileUtils', import 'LrDate'
+	local real = { start = tasks.startAsyncTask, sleep = tasks.sleep, pcall = tasks.pcall, files = files.files,
+		time = dates.currentTime }
+	local SAVE_TIME = 4
+
+	-- Exports photos in simulated time. renderedAt has the second at which Lightroom finishes each photo: negative
+	-- when it fails then, false when it never finishes. Returns what happened to each photo and when.
+	local function export(renderedAt)
+		local now, running = 0, {}
+		dates.currentTime = function() return now end
+		tasks.startAsyncTask = function(task) running[#running + 1] = coroutine.create(task) end
+		tasks.sleep = function(seconds)
+			local wake = now + seconds
+			while now < wake do coroutine.yield() end
+		end
+		-- Lua 5.1 can't pause inside its own pcall, but Lightroom's can.
+		tasks.pcall = function(action, ...) return true, action(...) end
+		local function isDone(index)
+			return renderedAt[index] and now >= math.abs(renderedAt[index])
+		end
+		local deleted = {}
+		files.files = function()
+			local index = 0
+			return function()
+				repeat index = index + 1 until index > #renderedAt
+					or isDone(index) and renderedAt[index] >= 0 and not deleted[index]
+				return index <= #renderedAt and '/work/' .. index .. '.jpg' or nil
+			end
+		end
+
+		local log = {}
+		local main = coroutine.create(function()
+			local queue = RenderQueue.new('/work')
+			for index = 1, #renderedAt do
+				queue:add({ destinationPath = '/out/' .. index }, '/work/' .. index .. '.jpg')
+			end
+			for index = 1, #renderedAt do
+				local success, message = queue:wait({
+					waitForRender = function()
+						while not isDone(index) do coroutine.yield() end
+						return renderedAt[index] >= 0, renderedAt[index] >= 0 and index .. '.jpg' or 'broken'
+					end,
+				}, { destinationPath = '/out/' .. index })
+				log[index] = { success = success, message = message, at = now }
+				if success then
+					tasks.sleep(SAVE_TIME)
+					deleted[index] = true
+				end
+			end
+		end)
+		running[1] = main
+		while coroutine.status(main) ~= 'dead' do
+			for _, task in ipairs(running) do
+				if coroutine.status(task) ~= 'dead' then assert(coroutine.resume(task)) end
+			end
+			now = now + 0.05
+			assert(now < 5000, 'the export hangs')
+		end
+		local saved = {}
+		for index, entry in ipairs(log) do
+			if entry.success then saved[#saved + 1] = index end
+		end
+		return table.concat(saved, ' '), log, now
+	end
+
+	local saved, log, finished = export { 1, 2, 3, 4, 5, 6 }
+	check('everything is saved', saved, '1 2 3 4 5 6')
+	check('without waiting', finished < 6 * SAVE_TIME + 3, true)
+	saved, log, finished = export { 10, 20, 30, 40 }
+	check('slow rendering', saved, '1 2 3 4')
+	check('each photo is saved as soon as it is rendered', log[2].at < 21 and log[3].at < 31, true)
+	-- The times of a real export that was stopped.
+	saved, log, finished = export { 10, 11.6, 13.2, 15.7, 16.3, 17.5, false, false, false, false }
+	check('a stopped export saves no queue', saved, '1 2 3')
+	contains('the rest is reported', log[4].message, 'The export was stopped')
+	check('a stopped export ends', finished < 30 + RenderQueue.PATIENCE, true)
+	check('the rest is given up together', log[10].at - log[4].at < 2, true)
+	check('a pause in rendering', export { 1, 2, 3, 4, 5, 100, 101, 102 }, '1 2 3 4 5 6 7 8')
+	saved, log = export { 1, -2, 3, -4 }
+	check('failed photos hold nothing up', saved, '1 3')
+	check('their message is kept', log[2].message, 'broken')
+	check('one photo', export { 3 }, '1')
+
+	tasks.startAsyncTask, tasks.sleep, tasks.pcall = real.start, real.sleep, real.pcall
+	files.files, dates.currentTime = real.files, real.time
 end
 
 -- The dialog.

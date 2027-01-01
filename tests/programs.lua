@@ -75,9 +75,10 @@ local function export(values, settings)
 				return nil
 			end
 			finished = true
-			local rendered = options.filterSettings(nil, {})
+			local rendition = { photo = photo(values), destinationPath = output }
+			local rendered = options.filterSettings(rendition, {})
 			assert(files.copy(paths.child('tests', 'sample.jpg'), rendered))
-			return { photo = photo(values), waitForRender = function() return true, rendered end }, {
+			return { photo = rendition.photo, waitForRender = function() return true, rendered end }, {
 				destinationPath = output,
 				renditionIsDone = function(_, success, message) problem = not success and message or nil end,
 			}

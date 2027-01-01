@@ -37,7 +37,13 @@ Lightroom.realFiles = {
 	delete = function(path)
 		return os.remove(path) or shell('rmdir /s /q "%s"', 'rm -r "%s"', path)
 	end,
+	files = function(folder)
+		return io.popen((WINDOWS and 'dir /b /a-d "%s" 2>nul' or 'ls "%s"'):format(folder)):lines()
+	end,
 }
+
+-- The time moves only when the plug-in sleeps.
+local now = 0
 
 -- Lightroom refuses to read metadata outside a task, so the stand-ins do too.
 local taskDepth = 0
@@ -97,6 +103,7 @@ local modules = {
 		end,
 	},
 	LrBinding = { kUnsupportedDirection = {} },
+	LrDate = { currentTime = function() return now end },
 	LrDialogs = {
 		message = function(title, text) table.insert(Lightroom.messages, { title = title, text = text }) end,
 	},
@@ -117,6 +124,7 @@ local modules = {
 		createAllDirectories = function() return true end,
 		delete = function() return true end,
 		copy = function() return true end,
+		files = function() return function() end end,
 		recursiveFiles = function(folder)
 			local command = WINDOWS and 'dir /s /b /a-d "%s" 2>nul' or 'find "%s" -type f 2>/dev/null'
 			return io.popen(command:format(folder)):lines()
@@ -128,12 +136,17 @@ local modules = {
 		addExtension = function(path, extension) return path .. '.' .. extension end,
 		replaceExtension = function(path, extension) return (path:gsub('%.[^./\\]*$', '')) .. '.' .. extension end,
 		getStandardFilePath = function(name) return name == 'home' and HOME or '/nonexistent' end,
+		leafName = function(path) return path:match('[^/\\]*$') end,
 		extension = function(path) return path:match('%.([^./\\]*)$') end,
 	},
 	LrShell = { revealInShell = function() end },
 	LrTasks = {
 		pcall = pcall,
 		startAsyncTask = function(task) table.insert(pendingTasks, task) end,
+		sleep = function(seconds)
+			now = now + seconds
+			Lightroom.runPendingTasks()
+		end,
 		execute = function(command)
 			table.insert(Lightroom.executed, command)
 			local result, _, code = os.execute(command)
