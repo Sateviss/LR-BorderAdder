@@ -4,6 +4,7 @@ package.path = 'tests/?.lua;' .. package.path
 local Lightroom = require 'lightroom'
 
 local Exif = require 'Exif'
+local Xmp = require 'Xmp'
 local Fields = require 'Fields'
 local LensGuess = require 'LensGuess'
 local Names = require 'Names'
@@ -210,6 +211,42 @@ do
 	check('blank title', one('title', 'title', ' \n'), '')
 	check('file name without extension', one('filename', 'fileName', 'scan'), 'scan')
 	check('title with pattern characters', one('title', 'title', [[100% [a] {b} \ %1]]), [[100% [a] {b} \ %1]])
+end
+
+-- XMP properties.
+do
+	local properties = {}
+	Xmp.parse([[<?xpacket begin="" id="x"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r">
+		<rdf:Description rdf:about="" xmlns:a="u" a:Attribute="x &gt;&#xA;'y'" a:Rating = '3'>
+			<dc:subject><rdf:Bag><rdf:li>one</rdf:li><rdf:li>two &amp;lt;</rdf:li></rdf:Bag></dc:subject>
+			<dc:title><rdf:Alt><rdf:li xml:lang="x-default">First</rdf:li><rdf:li xml:lang="nl">Eerste</rdf:li></rdf:Alt></dc:title>
+			<a:Parts rdf:parseType="Resource"><a:Inner>hidden</a:Inner></a:Parts>
+			<a:From st:id="1"/>
+		</rdf:Description><!-- note -->
+		<rdf:Description rdf:about=""><spektrafilm:Film>Kodak Gold 200</spektrafilm:Film><a:Rating>4</a:Rating></rdf:Description>
+		</rdf:RDF></x:xmpmeta>]], properties)
+	local function xmp(pattern, names)
+		local options = { xmp = function(name) return properties[name:lower()] end }
+		options.names = assert(Names.parse(names or '', Fields.byName))
+		return Pattern.plainText(Pattern.evaluate(assert(Pattern.parse(pattern, Fields.byName)), Fields.reader(nil, options)))
+	end
+	check('XMP element', xmp '{xmp:spektrafilm:Film}', 'Kodak Gold 200')
+	check('XMP name in small letters', xmp '{xmp:spektrafilm:film}', 'Kodak Gold 200')
+	check('XMP attributes', xmp '{xmp:a:Attribute} {xmp:a:Rating}', "x > 'y' 3")
+	check('XMP list', xmp '{xmp:dc:subject}', 'one, two &lt;')
+	check('XMP languages', xmp '{xmp:dc:title}', 'First')
+	check('XMP values that are left out', xmp 'a[, {xmp:a:Parts}][, {xmp:a:Inner}][, {xmp:a:From}][, {xmp:rdf:about}]', 'a')
+	check('XMP with a nicer name', xmp('{xmp:spektrafilm:Film}', '[xmp:spektrafilm:Film]\nKodak Gold 200 = Gold'), 'Gold')
+	for _, pattern in ipairs { 'a {xmp}', 'a {xmp:Film}', 'a {xmp:a:}', 'a {xmp:a:b:c}' } do
+		local parsed, message = Pattern.parse(pattern, Fields.byName)
+		check('XMP name in ' .. pattern, parsed, nil)
+		check('message for ' .. pattern, message, 'The field "xmp" at position 3 needs a tag name, such as {xmp:dc:subject}.')
+	end
+	local broken = {}
+	for _, text in ipairs { '', '<', '<a', '</a>', '<rdf:RDF><rdf:Description a:b="1', '<rdf:RDF></rdf:RDF></b></c>' } do
+		Xmp.parse(text, broken)
+	end
+	check('broken XMP', next(broken), nil)
 end
 
 -- EXIF tags.
@@ -618,6 +655,8 @@ do
 	check('preview follows the pattern', preview 'leftText', 'A {b} [c]')
 	settings.leftText = '{exif:Flash}'
 	check('preview of an EXIF tag', preview 'leftText', '(Flash read on export)')
+	settings.leftText = '{xmp:dc:subject}'
+	check('preview of an XMP property', preview 'leftText', '(dc:subject read on export)')
 	settings.leftText = '{titel}'
 	check('preview shows the problem', preview 'leftText', 'There is no field called "titel" (position 1).')
 	settings.leftText = nil

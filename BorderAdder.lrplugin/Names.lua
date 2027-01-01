@@ -20,7 +20,7 @@ local function headingKey(heading, fields)
 		return nil, string.format('has a heading for a field called "%s"', heading), 'but there is no such field'
 	elseif field.takesTag and (tag or '') == '' then
 		return nil, string.format('has the heading "%s"', heading),
-			string.format('but it needs a tag name, such as [%s:WhiteBalance]', name or heading)
+			string.format('but it needs a tag name, such as [%s:%s]', name or heading, field.takesTag.example)
 	end
 	return Names.key(name or heading, tag)
 end

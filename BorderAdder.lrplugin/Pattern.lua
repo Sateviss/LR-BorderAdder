@@ -56,9 +56,9 @@ local function parseField(text, start, fields)
 	elseif not field then
 		return nil, string.format('There is no field called "%s" (position %d).', name, position(text, start))
 	elseif field.takesTag then
-		if not format:match('^[%w.]+$') then
-			return nil, string.format('The field "%s" at position %d needs a tag name, such as {%s:WhiteBalance}.',
-				name, position(text, start), name)
+		if not format:match(field.takesTag.pattern) then
+			return nil, string.format('The field "%s" at position %d needs a tag name, such as {%s:%s}.',
+				name, position(text, start), name, field.takesTag.example)
 		end
 	elseif format ~= '' and not field.defaultFormat then
 		return nil, string.format('The field "%s" at position %d does not take a format; remove ":%s".',
@@ -83,7 +83,7 @@ local function unevenMarker(text, atStart, atEnd)
 end
 
 -- fields maps each allowed name to a table; the ones that take a format have a defaultFormat, and the
--- ones that need a tag have takesTag.
+-- ones that need a tag have takesTag, with a pattern for it and an example.
 -- Returns the parsed pattern, or nil and a sentence about what is wrong with it.
 function Pattern.parse(text, fields)
 	local items = {}

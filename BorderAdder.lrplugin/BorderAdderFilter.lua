@@ -14,6 +14,7 @@ local Names = require 'Names'
 local Pattern = require 'Pattern'
 local Renderer = require 'Renderer'
 local RenderQueue = require 'RenderQueue'
+local Xmp = require 'Xmp'
 
 local NAMES_PATH = LrPathUtils.child(_PLUGIN.path, 'names.txt')
 local MANUAL_LENSES_PATH = LrPathUtils.child(_PLUGIN.path, 'manual-lenses.txt')
@@ -85,6 +86,7 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 		names = job.names,
 		unknownLens = settings.unknownLens,
 		exif = Exif.reader(renderedPath),
+		xmp = Xmp.reader(renderedPath),
 		guess = function() return LensGuess.forPhoto(photo, renderedPath, job.manualLenses) end,
 	})
 

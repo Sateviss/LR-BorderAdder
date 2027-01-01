@@ -54,8 +54,21 @@ Renderer.render = function(job)
 	render(job)
 end
 
+-- Adds XMP segments to a JPEG file, which start with the given texts.
+local function addSegments(path, segments)
+	local content = files.readFile(path)
+	local file = assert(io.open(path, 'wb'))
+	file:write(content:sub(1, 2))
+	for _, data in ipairs(segments) do
+		local length = #data + 2
+		file:write('\255\225', string.char(math.floor(length / 256), length % 256), data)
+	end
+	file:write(content:sub(3))
+	file:close()
+end
+
 -- Exports the sample once and returns the bordered file and its right caption.
-local function export(values, settings)
+local function export(values, settings, segments)
 	local output = paths.child(folder, 'out' .. #captions .. '.jpg')
 	local all = { LR_format = 'JPEG', LR_jpeg_quality = 0.9 }
 	for _, field in ipairs(Filter.exportPresetFields) do
@@ -78,6 +91,7 @@ local function export(values, settings)
 			local rendition = { photo = photo(values), destinationPath = output }
 			local rendered = options.filterSettings(rendition, {})
 			assert(files.copy(paths.child('tests', 'sample.jpg'), rendered))
+			addSegments(rendered, segments or {})
 			return { photo = rendition.photo, waitForRender = function() return true, rendered end }, {
 				destinationPath = output,
 				renditionIsDone = function(_, success, message) problem = not success and message or nil end,
@@ -145,6 +159,20 @@ path, caption = export({ focalLength = 24 },
 	{ rightText = '{exif:FocalPlaneXResolution}, {exif:focalplaneresolutionunit}[, {exif:WhiteBalance}]' })
 check('EXIF tags', caption == '382.98, 3', caption)
 checkImage('EXIF tags', path, WIDTH + 54, HEIGHT + 54)
+
+local function xmp(body)
+	return '<x:xmpmeta><rdf:RDF><rdf:Description>' .. body .. '</rdf:Description></rdf:RDF></x:xmpmeta>'
+end
+local long = xmp('<a:Long>' .. ('x'):rep(300) .. '</a:Long><a:Last>end</a:Last>')
+local extension = 'http://ns.adobe.com/xmp/extension/\0' .. ('0'):rep(40)
+path, caption = export({ focalLength = 24 }, { rightText = '{xmp:spektrafilm:Film}[, {xmp:a:Last}][, {xmp:a:None}]' }, {
+	'http://ns.adobe.com/xap/1.0/\0' .. xmp '<spektrafilm:Film>Kodak Gold 200</spektrafilm:Film>',
+	extension .. long:sub(1, 200), extension .. long:sub(201),
+})
+check('XMP properties', caption == 'Kodak Gold 200, end', caption)
+checkImage('XMP properties', path, WIDTH + 54, HEIGHT + 54)
+_, caption = export({ focalLength = 24 }, { rightText = 'a[, {xmp:a:None}]' })
+check('photo without XMP', caption == 'a', caption)
 
 local names = Fonts.names()
 check('installed fonts', #names > 1, #names)

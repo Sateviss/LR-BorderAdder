@@ -66,8 +66,9 @@ local function startPreview(propertyTable, namesPath, manualLensesPath)
 		local valueOf = Fields.reader(photo, {
 			names = names,
 			unknownLens = unknownLens,
-			-- These two need the exported picture, which doesn't exist yet.
+			-- These need the exported picture, which doesn't exist yet.
 			exif = function(tag) return '(' .. tag .. ' read on export)' end,
+			xmp = function(name) return '(' .. name .. ' read on export)' end,
 			guess = function() return LensGuess.applies(photo, manualLenses) and '(lens guessed on export)' end,
 		})
 		-- An unknown lens raises an error that says what to do, which is the right thing to show here.

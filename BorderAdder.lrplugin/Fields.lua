@@ -134,13 +134,18 @@ local function readExif(_, options, tag)
 	return options.exif(tag)
 end
 
+local function readXmp(_, options, property)
+	return options.xmp(property)
+end
+
 local function formatFileName(fileName)
 	return fileName:match('^(.+)%.[^.]*$') or fileName
 end
 
 -- raw and formatted are keys for Lightroom's getRawMetadata and getFormattedMetadata.
 -- read replaces the plain lookup of that key, and usesNames says that it looks in names.txt by itself.
--- A field with a defaultFormat accepts a format. One with takesTag needs a tag name in its place.
+-- A field with a defaultFormat accepts a format. One with takesTag needs a tag name in its place,
+-- which has to match the pattern.
 Fields.list = {
 	{ name = 'date', raw = 'dateTimeOriginalISO8601', write = formatDate, defaultFormat = 'D MMM YYYY',
 		help = 'capture date, or {date:HH:mm} and so on' },
@@ -166,8 +171,12 @@ Fields.list = {
 	{ name = 'state', formatted = 'stateProvince', write = formatText, help = 'state or province' },
 	{ name = 'country', formatted = 'country', write = formatText, help = 'country' },
 	{ name = 'rating', raw = 'rating', write = formatWhole, help = 'number of stars' },
-	{ name = 'exif', read = readExif, takesTag = true, write = formatExif,
+	{ name = 'exif', read = readExif, write = formatExif,
+		takesTag = { pattern = '^[%w.]+$', example = 'WhiteBalance' },
 		help = 'any EXIF tag, like {exif:WhiteBalance}' },
+	{ name = 'xmp', read = readXmp, write = formatText,
+		takesTag = { pattern = '^[%w_.-]+:[%w_.-]+$', example = 'dc:subject' },
+		help = 'any XMP property, like {xmp:dc:subject}' },
 }
 
 Fields.byName = {}
@@ -186,6 +195,7 @@ end
 
 -- Returns the valueOf function for Pattern.evaluate. options are those of Lens.forPhoto, and
 --     exif  function(tag) that returns an EXIF tag's value or nil
+--     xmp   function(name) that returns an XMP property's value or nil
 -- Each field is read on first use and only once, because finding the lens may be slow.
 function Fields.reader(photo, options)
 	local values = {}

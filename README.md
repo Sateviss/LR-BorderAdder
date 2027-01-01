@@ -114,6 +114,7 @@ If a caption has a mistake in it, the export stops before any photo is made.
 | `{location}`, `{city}`, `{state}`, `{country}` | The place from the Metadata panel |
 | `{rating}` | Number of stars. Empty for unrated photos. |
 | `{exif:Tag}` | Any EXIF tag, see below |
+| `{xmp:prefix:Name}` | Any XMP property, see below |
 
 ### Other EXIF tags
 
@@ -134,6 +135,16 @@ If a caption has a mistake in it, the export stops before any photo is made.
   ```
 - Fractions are written as numbers: `56/10` becomes 5.6. Exposure times such as `1/45` stay as they are.
 - The preview can't show these values, because the exported file doesn't exist yet.
+
+### XMP properties
+
+`{xmp:prefix:Name}` reads a property from the XMP data of the exported file, for example `{xmp:dc:subject}` for the
+keywords or `{xmp:spektrafilm:Film}` for the film that the Spektrafilm plug-in simulated. Capital letters don't matter.
+
+- To see which properties a photo has, run `magick photo.jpg XMP:-` on an exported file.
+- The entries of a list get commas between them. Properties that consist of several named parts can't be used.
+- As with EXIF tags, export with Metadata set to All, and give values nicer names in `names.txt` under a heading such
+  as `[xmp:spektrafilm:Film]`. The preview can't show the values.
 
 ### Date formats
 
