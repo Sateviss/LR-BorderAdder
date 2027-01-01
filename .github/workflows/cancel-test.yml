@@ -1,0 +1,28 @@
+# Packages the plug-in that logs what an export filter sees when an export is stopped.
+name: Cancel test
+
+on:
+  push:
+    branches: [cancel-test]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Put the plug-in in a folder of its own
+        run: |
+          mkdir -p build/package
+          mv CancelTest.lrplugin build/package
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CancelTest
+          path: build/package
+          if-no-files-found: error
