@@ -153,5 +153,23 @@ for index = 1, FONTS_TO_TRY do
 	checkImage('font ' .. name, bordered, WIDTH + 54, HEIGHT + 54)
 end
 
+-- Returns whether a caption can be drawn with the font file at this path, and the message if not.
+local function drawWithFont(fontPath)
+	local plain = { { text = 'Text', style = 'plain' } }
+	return pcall(Lightroom.inTask, render, {
+		input = input, output = paths.child(folder, 'font.jpg'), shape = 'original', quality = 90,
+		borderPercent = 3, textPercent = 1.5, textOffsetPercent = 0.75, fontPaths = { plain = fontPath },
+		topLeftText = plain, topRightText = {}, leftText = plain, rightText = {},
+	})
+end
+
+-- On Windows the separator before "new" makes a code as well.
+local oddFont = paths.child(folder, "new 100%w & it's.ttf")
+files.copy(Lightroom.inTask(Fonts.prepare, Fonts.DEFAULT, {}, folder).plain, oddFont)
+local drawn, message = drawWithFont(oddFont)
+check('font path with special characters', drawn, message)
+drawn, message = drawWithFont(paths.child(folder, 'missing.ttf'))
+check('unreadable font is an error', not drawn and message:find('with the chosen font', 1, true), message)
+
 files.delete(folder)
 print('All checks passed.')

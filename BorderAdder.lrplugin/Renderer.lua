@@ -13,6 +13,11 @@ local function literal(text)
 	return (text:gsub('\\', '\\\\'):gsub('%%', '%%%%'):gsub('&', '&amp;'):gsub('^@', '\\@'))
 end
 
+-- ImageMagick expands its codes in font paths too, and the backslashes of Windows look like codes.
+local function fontOption(path)
+	return '-font ' .. quote(literal(path))
+end
+
 -- ImageMagick expects a decimal point even where the system uses a comma.
 local function number(value)
 	return (tostring(value):gsub(',', '.'))
@@ -77,8 +82,8 @@ local function measure(job, runs)
 	local function draw(style, text, result)
 		-- No letter is wider than twice its height, and the edges leave room for overhanging parts.
 		lines[#lines + 1] = string.format(
-			"( -size %dx%d xc:white -font %s -gravity SouthWest -annotate +%d+%d %s -trim -format '%s\\n' -write info:- +delete )",
-			(#text + 2) * size * 2, size * 4, quote(job.fontPaths[style]), size, size, quote(literal(text)), result)
+			"( -size %dx%d xc:white %s -gravity SouthWest -annotate +%d+%d %s -trim -format '%s\\n' -write info:- +delete )",
+			(#text + 2) * size * 2, size * 4, fontOption(job.fontPaths[style]), size, size, quote(literal(text)), result)
 	end
 
 	for index, run in ipairs(runs) do
@@ -120,8 +125,8 @@ local function drawRuns(lines, job, corner)
 	local base = corner.top and 'h-%[texty]-' .. plain.drop + plain.height or '%[texty]+' .. plain.drop
 	local before = 0
 	for index, run in ipairs(runs) do
-		lines[#lines + 1] = string.format("-font %s -gravity SouthWest -annotate '+%%[fx:%s+%d]+%%[fx:%s-%d]' %s",
-			quote(job.fontPaths[run.style]), start, before, base, styles[run.style].drop, quote(literal(run.text)))
+		lines[#lines + 1] = string.format("%s -gravity SouthWest -annotate '+%%[fx:%s+%d]+%%[fx:%s-%d]' %s",
+			fontOption(job.fontPaths[run.style]), start, before, base, styles[run.style].drop, quote(literal(run.text)))
 		before = before + widths[index]
 	end
 end
@@ -145,7 +150,7 @@ local function drawing(job)
 	for _, corner in ipairs(CORNERS) do
 		local runs = job[corner.key]
 		if corner.gravity and isPlain(runs) then
-			lines[#lines + 1] = '-font ' .. quote(job.fontPaths.plain) .. ' -gravity ' .. corner.gravity
+			lines[#lines + 1] = fontOption(job.fontPaths.plain) .. ' -gravity ' .. corner.gravity
 				.. " -annotate '+%[textx]+%[texty]' " .. quote(literal(runs[1].text))
 		elseif #runs > 0 then
 			drawRuns(lines, job, corner)

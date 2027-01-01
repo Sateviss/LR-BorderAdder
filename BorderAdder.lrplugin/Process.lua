@@ -63,7 +63,13 @@ function Process.magick(lines, basePath, failure)
 	-- Lightroom keeps every core busy during an export; more threads here make both slower.
 	file:write('-limit thread 1\n', table.concat(lines, '\n'), '\n-exit\n')
 	file:close()
-	return Process.run({ MAGICK, '-script', scriptPath }, LrPathUtils.replaceExtension(basePath, 'log'), failure)
+	local output = Process.run({ MAGICK, '-script', scriptPath }, LrPathUtils.replaceExtension(basePath, 'log'), failure)
+	-- ImageMagick draws with another font when it can't read the chosen one, and only warns about it.
+	-- RenderType is the part of ImageMagick that gives this warning, whatever the language of the message.
+	if output:find('/RenderType/', 1, true) then
+		error(failure .. ' with the chosen font. ' .. output, 0)
+	end
+	return output
 end
 
 return Process
