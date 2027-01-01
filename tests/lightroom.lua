@@ -107,9 +107,6 @@ local modules = {
 	LrDialogs = {
 		message = function(title, text) table.insert(Lightroom.messages, { title = title, text = text }) end,
 	},
-	LrErrors = {
-		throwUserError = function(message) error(message, 0) end,
-	},
 	LrFileUtils = {
 		readFile = readFile,
 		exists = function(path)

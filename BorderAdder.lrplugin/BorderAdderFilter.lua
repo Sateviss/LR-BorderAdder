@@ -1,6 +1,6 @@
 -- The "Border and caption" step in Lightroom's Export dialog.
 
-local LrErrors = import 'LrErrors'
+local LrDialogs = import 'LrDialogs'
 local LrFileUtils = import 'LrFileUtils'
 local LrPathUtils = import 'LrPathUtils'
 local LrTasks = import 'LrTasks'
@@ -46,10 +46,10 @@ end
 
 local function checkSettings(settings)
 	if settings.LR_format ~= 'JPEG' then
-		LrErrors.throwUserError('BorderAdder only works with JPEG exports. Set Image Format to JPEG under File Settings.')
+		error('BorderAdder only works with JPEG exports. Set Image Format to JPEG under File Settings.', 0)
 	end
 	if settings.LR_jpeg_useLimitSize then
-		LrErrors.throwUserError('BorderAdder cannot keep to a file size limit. Turn off Limit File Size under File Settings.')
+		error('BorderAdder cannot keep to a file size limit. Turn off Limit File Size under File Settings.', 0)
 	end
 end
 
@@ -59,8 +59,8 @@ local function parsePatterns(settings)
 	for _, caption in ipairs(CAPTIONS) do
 		local pattern, problem = Pattern.parse(settings[caption.key] or '', Fields.byName)
 		if not pattern then
-			LrErrors.throwUserError(caption.title .. ' cannot be used. ' .. problem
-				.. ' Correct it under Border and caption in the Export dialog.')
+			error(caption.title .. ' cannot be used. ' .. problem
+				.. ' Correct it under Border and caption in the Export dialog.', 0)
 		end
 		patterns[caption.key] = pattern
 	end
@@ -70,7 +70,7 @@ end
 local function readNames()
 	local names, problem = Names.parse(LrFileUtils.readFile(NAMES_PATH), Fields.byName)
 	if not names then
-		LrErrors.throwUserError(problem .. ' Correct it in the BorderAdder plug-in folder.')
+		error(problem .. ' Correct it in the BorderAdder plug-in folder.', 0)
 	end
 	return names
 end
@@ -118,8 +118,8 @@ local function addBorder(photo, renderedPath, destinationPath, job)
 	LrFileUtils.delete(borderedPath)
 end
 
-local function postProcessRenderedPhotos(functionContext, filterContext)
-	local settings = filterContext.propertyTable
+-- Returns what stays the same for every photo of the export. Raises an error if a setting is wrong.
+local function prepareJob(functionContext, settings)
 	checkSettings(settings)
 	local job = {
 		settings = settings,
@@ -128,22 +128,40 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 		manualLenses = LensGuess.readLenses(MANUAL_LENSES_PATH),
 	}
 
-	local workFolder = LrFileUtils.chooseUniqueFileName(
+	job.workFolder = LrFileUtils.chooseUniqueFileName(
 		LrPathUtils.child(LrPathUtils.getStandardFilePath('temp'), 'BorderAdder'))
-	LrFileUtils.createAllDirectories(workFolder)
-	functionContext:addCleanupHandler(function() LrFileUtils.delete(workFolder) end)
+	LrFileUtils.createAllDirectories(job.workFolder)
+	functionContext:addCleanupHandler(function() LrFileUtils.delete(job.workFolder) end)
 
 	local styles = {}
 	for _, pattern in pairs(job.patterns) do
 		Pattern.collectStyles(pattern, styles)
 	end
 	local problem
-	job.fontPaths, problem = Fonts.prepare(settings.font, styles, workFolder)
+	job.fontPaths, problem = Fonts.prepare(settings.font, styles, job.workFolder)
 	if not job.fontPaths then
-		LrErrors.throwUserError(problem .. ' Choose another one under Border and caption in the Export dialog.')
+		error(problem .. ' Choose another one under Border and caption in the Export dialog.', 0)
+	end
+	return job
+end
+
+-- Ends the export before anything is rendered. Lightroom waits for every photo, and a publish waits forever if
+-- the plug-in only raises an error, so each photo is reported as failed.
+local function refuse(filterContext, problem)
+	for _, rendition in ipairs(filterContext.renditionsToSatisfy) do
+		rendition:renditionIsDone(false, problem)
+	end
+	LrDialogs.message('BorderAdder could not export the photos', problem, 'critical')
+end
+
+local function postProcessRenderedPhotos(functionContext, filterContext)
+	local prepared, job = LrTasks.pcall(prepareJob, functionContext, filterContext.propertyTable)
+	if not prepared then
+		refuse(filterContext, tostring(job))
+		return
 	end
 
-	local queue = RenderQueue.new(workFolder)
+	local queue = RenderQueue.new(job.workFolder)
 	local count = 0
 	local renditionOptions = {
 		filterSettings = function(rendition, exportSettings)
@@ -151,7 +169,7 @@ local function postProcessRenderedPhotos(functionContext, filterContext)
 			-- The quality chosen in the dialog applies to the bordered file.
 			exportSettings.LR_jpeg_quality = 1
 			count = count + 1
-			local path = LrPathUtils.child(workFolder, count .. '.jpg')
+			local path = LrPathUtils.child(job.workFolder, count .. '.jpg')
 			-- Videos aren't rendered to this path.
 			if not rendition.photo:getRawMetadata('isVideo') then
 				queue:add(rendition, path)

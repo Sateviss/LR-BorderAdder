@@ -450,7 +450,16 @@ do
 
 	local function export(changes, photos)
 		jobs, renditionsStarted, results = {}, 0, {}
-		local filterContext = { propertyTable = settingsWith(changes) }
+		local function target()
+			return {
+				destinationPath = '/nonexistent/out.jpg',
+				renditionIsDone = function(_, success, message)
+					table.insert(results, { success = success, message = message })
+				end,
+			}
+		end
+		local filterContext = { propertyTable = settingsWith(changes), renditionsToSatisfy = {} }
+		for index in ipairs(photos) do filterContext.renditionsToSatisfy[index] = target() end
 		function filterContext:renditions()
 			renditionsStarted = renditionsStarted + 1
 			local index = 0
@@ -458,17 +467,29 @@ do
 				index = index + 1
 				local photo = photos[index]
 				if photo then
-					return { photo = photo, waitForRender = function() return true, '/nonexistent/1.jpg' end }, {
-						destinationPath = '/nonexistent/out.jpg',
-						renditionIsDone = function(_, success, message)
-							table.insert(results, { success = success, message = message })
-						end,
-					}
+					return { photo = photo, waitForRender = function() return true, '/nonexistent/1.jpg' end }, target()
 				end
 			end
 		end
 		local functionContext = { addCleanupHandler = function() end }
 		return pcall(Lightroom.inTask, Filter.postProcessRenderedPhotos, functionContext, filterContext)
+	end
+
+	-- Returns the message shown for an export that can't start, after checking that Lightroom can end it.
+	local function refusal(name, changes)
+		local photo = Lightroom.photo { title = 'T' }
+		Lightroom.messages = {}
+		check(name .. ' raises no error', export(changes, { photo, photo }), true)
+		check(name .. ' renders nothing', renditionsStarted + #jobs + photo.readCount, 0)
+		check(name .. ' ends every photo', #results, 2)
+		check(name .. ' shows one message', #Lightroom.messages, 1)
+		local message = Lightroom.messages[1] and Lightroom.messages[1].text
+		for _, result in ipairs(results) do
+			check(name .. ' fails the photo', result.success, false)
+			check(name .. ' gives the reason', result.message, message)
+		end
+		Lightroom.messages = {}
+		return message
 	end
 
 	local values = { lens = '30mm F1.4 DC DN | Contemporary 016', shutterSpeed = 1 / 1500, aperture = 4.5,
@@ -499,22 +520,16 @@ do
 		topLeftText = 'The top left text', topRightText = 'The top right text',
 		leftText = 'The bottom left text', rightText = 'The bottom right text',
 	} do
-		local photo = Lightroom.photo(values)
-		local success, message = export({ [key] = '{date' }, { photo })
-		check('invalid ' .. key .. ' stops the export', success, false)
-		contains('invalid ' .. key, message, title .. ' cannot be used. The "{" at position 1 has no "}" after it.')
-		check('nothing rendered for invalid ' .. key, renditionsStarted + #jobs + photo.readCount, 0)
+		contains('invalid ' .. key, refusal('invalid ' .. key, { [key] = '{date' }), title .. ' cannot be used. The "{" at position 1 has no "}" after it.')
 	end
-	local success, message = export({ font = 'No Such Font' }, {})
-	check('missing font stops the export', success, false)
-	contains('missing font', message, 'The font "No Such Font" is not installed')
+	contains('missing font', refusal('missing font', { font = 'No Such Font' }), 'The font "No Such Font" is not installed')
 	export({}, { Lightroom.photo(values) })
 	check('font reaches the drawing', jobs[1].fontPaths.plain, Fonts.prepare(Fonts.DEFAULT, {}, '/nonexistent').plain)
 	check('only the needed styles', next(jobs[1].fontPaths, 'plain'), nil)
 	export({ topLeftText = '[**{title}**]' }, { Lightroom.photo(values) })
 	check('needed style is prepared', jobs[1].fontPaths.bold ~= nil, true)
-	check('PNG stops the export', export({ LR_format = 'PNG' }, {}), false)
-	check('size limit stops the export', export({ LR_jpeg_useLimitSize = true }, {}), false)
+	contains('PNG', refusal('PNG', { LR_format = 'PNG' }), 'only works with JPEG')
+	contains('size limit', refusal('size limit', { LR_jpeg_useLimitSize = true }), 'file size limit')
 	Renderer.render = render
 end
 
